@@ -365,7 +365,13 @@ class Launcher:
                 self.status.set(value["message"])
                 self._result_buttons()
             elif kind == "done":
-                self.status.set(f"{value['message']} Строк в результате — {value['rows']}.")
+                count, filled = value["rows"], value["compositions"]
+                text = f"{value['message']} Товаров — {count}."
+                if count and value.get("preset") == "cosmetics":
+                    text += f" Составы — {filled} из {count}."
+                    if filled < count:
+                        text += " В расширении OzonParser нажмите «Дособрать составы»."
+                self.status.set(text)
                 self.refresh_runs(value["run"])
             else:
                 self.status.set(value)

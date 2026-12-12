@@ -29,11 +29,20 @@
         </div>
       </div>
       <p class="stats" id="totals">Товаров — 0 · С составом — 0</p>
+      <button id="retry" class="primary" type="button" title="Открыть в отдельном окне только карточки без состава" hidden disabled>Дособрать составы</button>
       <div class="row exports">
         <button id="save" disabled>Скачать JSON</button><button id="csv" disabled>CSV для Excel</button>
         <button id="import-button" class="link" disabled>Импорт JSON…</button>
         <input type="file" id="import-files" accept=".json,application/json" multiple hidden>
       </div>
+    </section>
+
+    <section id="progress" aria-labelledby="progress-title" hidden>
+      <div class="heading"><h2 id="progress-title">Ход сбора</h2><button id="stop" class="link" hidden>Остановить</button></div>
+      <p id="summary" role="status"></p><progress id="meter" aria-label="Обработано карточек" hidden></progress>
+      <p id="job-step" hidden></p>
+      <p id="window-hint" class="hint" hidden>Не сворачивайте окно до конца сбора.</p>
+      <p id="job-note" hidden></p>
     </section>
 
     <section class="source" aria-labelledby="page-note">
@@ -44,7 +53,8 @@
           <div class="row batch-row"><input id="count" type="number" min="1" max="100" step="1" value="50" required>
             <button id="start" class="primary" type="submit">Собрать карточки</button>
             <button id="append" type="button">Добавить ещё</button></div>
-          <label class="check" title="Если на фоновой вкладке пропускаются составы, оставьте это окно видимым"><input id="visible" type="checkbox">Открывать товары в отдельном окне</label>
+          <label class="check"><input id="visible" type="checkbox" checked aria-describedby="visible-hint">Искать составы в активном окне</label>
+          <p id="visible-hint" class="hint">Не сворачивайте окно до конца сбора.</p>
           <p id="batch-hint" class="hint"></p>
         </form>
         <div id="product" class="row" hidden>
@@ -62,10 +72,6 @@
       </details>
     </section>
 
-    <section id="progress" aria-label="Ход сбора" hidden>
-      <div class="heading"><h2>Ход сбора</h2><button id="stop" class="link" hidden>Остановить</button></div>
-      <p id="summary" role="status"></p><progress id="meter" aria-label="Обработано карточек" hidden></progress>
-    </section>
     <p id="message" role="status" hidden></p>
   </main>
 </body>

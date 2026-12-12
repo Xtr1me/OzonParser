@@ -23,7 +23,6 @@ class PageError(RuntimeError):
 
 _HOME = "https://www.ozon.ru"
 _HOSTS = {"www.ozon.ru", "ozon.ru"}
-_DESCRIPTION_LINK = re.compile(r"^\s*Перейти к описанию\s*$", re.IGNORECASE)
 _PRODUCT_MISSING = re.compile(
     r"^(?:404(?:\s|$)|(?:этот\s+)?товар\s+не\s+найден|страница\s+не\s+найдена)",
     re.IGNORECASE,
@@ -208,18 +207,8 @@ def _product_data(page: Page, sku: str) -> dict:
     return data
 
 
-def _open_description(page: Page) -> bool:
-    locator = page.get_by_text(_DESCRIPTION_LINK).first
-    try:
-        if locator.is_visible():
-            locator.click(timeout=2000)
-            return True
-    except PlaywrightError:
-        _read(page, "access")
-    return False
-
-
-def product(page: Page, url: str, sku: str, *, need_composition: bool = True) -> dict:
+def product(page: Page, url: str, sku: str, *, need_composition: bool = True,
+            check: Callable[[], None] = lambda: None) -> dict:
     """Collect the requested product and load its description when available."""
     url = _product_url(url, sku)
     _navigate(page, url, "/product/")
@@ -227,22 +216,31 @@ def product(page: Page, url: str, sku: str, *, need_composition: bool = True) ->
     data = _product_data(page, sku)
     def needs_details() -> bool:
         if need_composition:
-            return data["composition_source"] != "description"
+            return not data.get("composition")
         return not (data["description"] or data["characteristics"])
 
-    if needs_details():
-        opened = _open_description(page)
-        if not opened:
-            _read(page, "scrollProduct")
-        deadline = monotonic() + 5
-        while needs_details() and monotonic() < deadline:
-            _pause(page, 350)
-            if not opened:
-                opened = _open_description(page)
-            latest = _product_data(page, sku)
-            data["characteristics"].update(latest["characteristics"])
-            data.update({key: value for key, value in latest.items()
-                         if key != "characteristics" and value is not None})
+    # Ozon can render the heading long before the description enters the viewport.
+    deadline = monotonic() + (19 if need_composition else 5)
+    next_scroll, attempts = 0.0, 0
+    opened = False
+    while needs_details() and monotonic() < deadline:
+        check()
+        if monotonic() >= next_scroll:
+            if not opened and attempts % 2 == 0:
+                opened = _read(page, "openDescription", sku=sku)["opened"]
+                if opened:
+                    next_scroll = monotonic() + 1.8
+            if monotonic() >= next_scroll:
+                _read(page, "scrollProduct", sku=sku)
+                attempts += 1
+                if attempts == 7:
+                    opened = False
+                next_scroll = monotonic() + 1
+        _pause(page, 450)
+        latest = _product_data(page, sku)
+        data["characteristics"].update(latest["characteristics"])
+        data.update({key: value for key, value in latest.items()
+                     if key != "characteristics" and value not in (None, "")})
     if not data["title"]:
         raise PageError(f"В карточке Ozon отсутствует название товара SKU {sku}.")
     data["url"] = data["url"] or url

@@ -74,7 +74,7 @@ function closeEditor() {
 function controls() {
   const count = active()?.count ?? legacyRows?.length ?? 0;
   const locked = !state || busy || isRunning() || legacyRows !== null;
-  for (const id of ['new', 'add-card', 'new-card', 'start', 'append', 'add-item', 'item',
+  for (const id of ['new', 'add-card', 'new-card', 'start', 'append', 'retry', 'add-item', 'item',
                     'import-files', 'import-button', 'count', 'visible', 'name', 'confirm-remove']) $(id).disabled = locked;
   $('collection').disabled = $('manage').disabled = locked || !active();
   $('rename-form').querySelectorAll('button').forEach(button => { button.disabled = locked; });
@@ -102,6 +102,9 @@ function render(next) {
   const compositions = selected?.compositions ?? legacyRows?.filter(row => row?.composition).length ?? 0;
   $('totals').textContent = 'Товаров — ' + count + ' · С составом — ' + compositions
     + (selected?.errors ? ' · С ошибками — ' + selected.errors : '');
+  const missing = count - compositions;
+  $('retry').hidden = !selected || missing <= 0;
+  $('retry').textContent = 'Дособрать составы · ' + missing;
   $('batch-hint').textContent = count
     ? '«Добавить ещё» пропустит артикулы, которые уже есть в выбранной подборке.'
     : 'Карточки из выдачи попадут в эту подборку.';
@@ -109,12 +112,20 @@ function render(next) {
   const visible = job && (legacy || isRunning() || job.collectionId === next.activeId);
   $('progress').hidden = !visible;
   if (visible) {
+    $('progress-title').textContent = job.kind === 'retry' ? 'Повторный поиск составов'
+      : job.kind === 'single' ? 'Сбор карточки' : 'Сбор карточек';
     const attempted = job.attempted || 0;
     const target = job.target || 0;
-    const detail = job.discovering ? 'Ищу товары в выдаче…'
-      : 'Обработано ' + attempted + ' из ' + target + '.';
-    const text = [job.note, detail, job.errors ? 'С ошибками — ' + job.errors + '.' : ''].filter(Boolean).join(' ');
+    const processed = 'Обработано карточек — ' + attempted + (job.discovering ? '' : ' из ' + target) + '.';
+    const found = Number.isInteger(job.found) ? 'Составов найдено за проход — ' + job.found + '.' : '';
+    const text = [processed, found, job.errors ? 'С ошибками — ' + job.errors + '.' : ''].filter(Boolean).join(' ');
     if ($('summary').textContent !== text) $('summary').textContent = text;
+    const step = isRunning() ? job.step || (job.discovering ? 'Ищу товары в выдаче…' : '') : '';
+    $('job-step').hidden = !step;
+    $('job-step').textContent = step;
+    $('window-hint').hidden = !isRunning() || !job.visible;
+    $('job-note').hidden = !job.note;
+    $('job-note').textContent = job.note || '';
     $('meter').hidden = !isRunning();
     $('meter').max = Math.max(1, target);
     if (job.discovering || !target) $('meter').removeAttribute('value');
@@ -198,8 +209,10 @@ $('cancel-remove').addEventListener('click', () => {
 $('confirm-remove').addEventListener('click', () => perform(() => change('remove', {id: id()}, 'Подборка удалена.')));
 
 for (const [button, fresh] of [['add-card', false], ['new-card', true]]) {
-  $(button).addEventListener('click', () => perform(() =>
-    change('addCard', {id: id(), tabId: source.id, fresh}, 'Карточка сохранена в подборке.')));
+  $(button).addEventListener('click', () => perform(() => {
+    message('Загружаю описание и ищу состав…');
+    return change('addCard', {id: id(), tabId: source.id, fresh}, 'Карточка сохранена в подборке.');
+  }));
 }
 
 function startBatch(append) {
@@ -209,6 +222,8 @@ function startBatch(append) {
 }
 $('batch').addEventListener('submit', event => { event.preventDefault(); startBatch(false); });
 $('append').addEventListener('click', () => startBatch(true));
+$('retry').addEventListener('click', () => perform(() => change('retry', {id: id()})));
+$('visible').addEventListener('change', () => { $('visible-hint').hidden = !$('visible').checked; });
 $('stop').addEventListener('click', () => perform(async () => {
   if (legacyRows !== null) { await ask('stop'); await refresh(); }
   else await change('stop', {}, 'Остановка запрошена.');
@@ -224,6 +239,7 @@ $('item-form').addEventListener('submit', event => {
   });
 });
 $('capture').addEventListener('click', () => perform(async () => {
+  if (source.kind === 'product') message('Загружаю описание и ищу состав…');
   const {results} = await ask('capture', {tabId: source.id, kind: source.kind});
   download(results, source.kind === 'search' ? 'ozon-выдача.json' : 'ozon-карточка.json');
   message('Записей в скачанном JSON — ' + results.length + '.');

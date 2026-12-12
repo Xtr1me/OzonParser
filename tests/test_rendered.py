@@ -9,6 +9,54 @@ from ozonparser.session import session
 
 
 class ChromeTests(unittest.TestCase):
+    def test_composition_boundaries_and_same_product(self):
+        with session("headless") as (page, _):
+            page.context.set_offline(True)
+            page.route("**/*", lambda route: route.fulfill(
+                content_type="text/html; charset=utf-8", body="<h1>Test</h1>"))
+            page.goto("https://www.ozon.ru/product/mask-123/")
+            unrelated = """
+              <section data-widget="webReviews"><h3>Состав</h3><p>Чужой отзыв, вода, масло</p>
+                <dl><dt>Состав</dt><dd>Не относится к товару</dd></dl></section>
+              <div data-sku="555"><h3>Состав</h3><p>Масло, сливки, соль</p>
+                <dl><dt>Состав</dt><dd>Другой товар</dd></dl></div>
+              <section data-widget="recommendations"><h3>Состав</h3><p>Рекомендации, состав</p></section>
+            """
+            def read_detail(html):
+                page.set_content("<h1>Маска</h1>" + unrelated + html)
+                return browser._product_data(page, "123")
+
+            self.assertIsNone(read_detail("<p>В составе натуральные масла и витамины.</p>")["composition"])
+            data = read_detail("""<div data-widget="webDescription">
+                 <h3>Состав</h3><div><p>Aqua,<br>Panthenol,</p><p>Glycerin.</p></div>
+                 <h3>Способ применения</h3><p>Нанесите на волосы.</p></div>""")
+            self.assertEqual(" ".join(data["composition"].split()), "Aqua, Panthenol, Glycerin.")
+            self.assertEqual(data["composition_source"], "description")
+            data = read_detail("""<dl><dt>Состав</dt><dd>Масло ши, вода, глицерин</dd></dl>""")
+            self.assertEqual(data["composition"], "Масло ши, вода, глицерин")
+            self.assertEqual(data["composition_source"], "characteristics")
+            schema = {"@type": "Product", "sku": "123", "description":
+                      "Маска для волос.\nINCI: Aqua, Panthenol, Glycerin.\nСпособ применения: смыть."}
+            data = read_detail('<script type="application/ld+json">' + json.dumps(schema) + '</script>')
+            self.assertEqual(data["composition"], "Aqua, Panthenol, Glycerin.")
+            self.assertEqual(data["composition_source"], "json_ld")
+
+    def test_ingredients_revealed_by_scroll(self):
+        with session("headless") as (page, _):
+            page.context.set_offline(True)
+            html = """<h1>Маска</h1><div data-widget="webCharacteristics">Параметры</div>
+                <div style="height:3000px"></div><section id="section-description">Описание</section>
+                <script>
+                window.addEventListener('scroll', () => {
+                    if (scrollY < 1200) return;
+                    document.querySelector('section').innerHTML =
+                        '<h3>Состав</h3><p>Aqua, Panthenol, Glycerin</p><h3>Применение</h3>';
+                });
+                </script>"""
+            page.route("**/*", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=html))
+            row = browser.product(page, "https://www.ozon.ru/product/mask-123/", "123")
+            self.assertEqual(row["composition"], "Aqua, Panthenol, Glycerin")
+
     def test_category_direct_and_search_redirect(self):
         destination = ("https://www.ozon.ru/category/uhod-za-volosami-6584/"
                        "?category_was_predicted=true&deny_category_prediction=true&from_global=true&text=mask")

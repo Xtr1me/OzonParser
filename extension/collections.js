@@ -237,6 +237,12 @@ const library = (() => {
       updated.error = incoming.error;
       changed = true;
     }
+    if (!hasComposition(previous.composition) && hasComposition(updated.composition)) {
+      if (Array.isArray(updated.issues)) {
+        updated.issues = updated.issues.filter(issue => issue !== 'Нет данных о составе.');
+      }
+      if (present(incoming.composition_source)) updated.composition_source = incoming.composition_source;
+    }
     return changed ? updated : previous;
   }
 
@@ -340,5 +346,5 @@ const library = (() => {
     });
   }
 
-  return {state, create, select, remove, rename, rows, merge};
+  return {state, create, select, remove, rename, rows, merge, hasComposition};
 })();

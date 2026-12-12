@@ -40,6 +40,8 @@ class LauncherTest(unittest.TestCase):
                 self.assertNotIn("disabled",app.add.state())
                 self.assertEqual(select(app.add,files[2:]),run)
                 self.assertIn("5 шт.",app.choice.get())
+                self.assertIn("Составы — 0 из 5.", app.status.get())
+                self.assertIn("Дособрать составы", app.status.get())
                 self.assertEqual(len(app.history_ids),1)
                 self.assertEqual(select(app.add,files),run)
                 self.assertIn("уже есть",app.status.get())

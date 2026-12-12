@@ -311,7 +311,7 @@ def collect(query="", *, limit=50, mode=None, preset="cosmetics", current=False,
                     else:
                         try:
                             detail = browser.product(page, listing["url"], sku,
-                                                     need_composition=preset == "cosmetics")
+                                                     need_composition=preset == "cosmetics", check=check)
                             if detail["sku"] != sku:
                                 raise browser.PageError("Артикул в карточке не совпал с выдачей.")
                             merged = {**listing, **{k: v for k, v in detail.items() if v is not None}}
@@ -351,5 +351,5 @@ def collect(query="", *, limit=50, mode=None, preset="cosmetics", current=False,
             status, message = "error", str(exc)
         rows = [done[item["sku"]] for item in listings if item["sku"] in done]
         save_json(folder / "state.json", state)
-        return _report(folder, rows, status, message, found=len(listings), requested=limit,
+        return _report(folder, rows, status, message, preset=preset, found=len(listings), requested=limit,
                        processed=sum(row["status"] != "error" for row in rows))

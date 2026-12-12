@@ -8,6 +8,7 @@ let initialized = false;
 
 class Restricted extends Error {}
 class PageFailure extends Error {}
+class HiddenWindow extends PageFailure {}
 
 async function context(tabId) {
   const tab = await chrome.tabs.get(tabId);
@@ -20,7 +21,11 @@ async function context(tabId) {
 async function read(tabId, parameters) {
   const [result] = await chrome.scripting.executeScript({
     target: {tabId},
-    func: args => globalThis.extractOzonPage(args),
+    func: args => {
+      const data = globalThis.extractOzonPage(args);
+      if (args.action === 'product') data.pageVisible = !document.hidden;
+      return data;
+    },
     args: [parameters],
   });
   const data = result?.result;
@@ -38,7 +43,7 @@ async function capture(tabId, expectedKind, count) {
     if (data.items.length === 0 && !data.empty) throw new PageFailure('Дождитесь загрузки выдачи Ozon.');
     return data.items.map((item, index) => ({...item, rank: index + 1}));
   }
-  const data = await read(tabId, {action: 'product', sku: page.sku});
+  const data = await loadDetails(tabId, page.sku);
   if (!data.title || data.wrongSku) throw new PageFailure('Дождитесь загрузки нужной карточки Ozon.');
   return [{...data, rank: 1, collected_at: new Date().toISOString()}];
 }
@@ -50,14 +55,21 @@ async function updateJob(job, values = {}) {
 }
 
 async function waitForProductTab(tabId, job) {
-  const deadline = Date.now() + 14000;
+  const deadline = Date.now() + 22000;
   while (!job.stop && Date.now() < deadline) {
     const tab = await chrome.tabs.get(tabId);
-    if (!tab.pendingUrl && tab.status === 'complete') {
+    if (!tab.pendingUrl && tab.url && tab.url !== 'about:blank') {
       const page = ozonPage(tab.url);
       if (page?.kind === 'restricted') throw new Restricted('Ozon открыл страницу входа или проверки.');
-      if (page?.kind !== 'product') throw new PageFailure('Ozon перенаправил с карточки.');
-      return page;
+      if (tab.status === 'complete') {
+        if (page?.kind !== 'product') throw new PageFailure('Ozon перенаправил с карточки.');
+        return page;
+      }
+      if (page?.kind === 'product' && page.sku === job.workSku) {
+        const [ready] = await chrome.scripting.executeScript({target: {tabId},
+          func: () => document.readyState !== 'loading'}).catch(() => []);
+        if (ready?.result) return page;
+      }
     }
     await pause(350);
   }
@@ -65,35 +77,93 @@ async function waitForProductTab(tabId, job) {
   return null;
 }
 
+async function setStep(job, step) {
+  if (job && job.step !== step) await updateJob(job, {step});
+}
+
+async function loadDetails(tabId, sku, job = null) {
+  // A title from JSON-LD often arrives many seconds before the ingredient widget.
+  const detailed = job?.visible ?? true;
+  let deadline = Date.now() + (detailed ? 19000 : 4000);
+  const latest = {characteristics: {}};
+  let hiddenSince;
+  let lastScroll = 0;
+  let opened = false;
+  let retriedAnchor = false;
+  let attempts = 0;
+  while (!job?.stop && (hiddenSince || Date.now() < deadline)) {
+    const {pageVisible, wrongSku, characteristics, ...data} = await read(tabId, {action: 'product', sku});
+    if (wrongSku || (data.sku && data.sku !== sku)) throw new PageFailure('Ozon открыл карточку с другим артикулом.');
+    if (/^(?:404(?:\s|$)|(?:этот\s+)?товар\s+не\s+найден|страница\s+не\s+найдена)/i.test(data.title ?? '')) {
+      throw new PageFailure('Карточка недоступна на Ozon.');
+    }
+    Object.assign(latest.characteristics, characteristics);
+    for (const [field, value] of Object.entries(data)) {
+      if (value != null && value !== '') latest[field] = value;
+    }
+    if (latest.title && library.hasComposition(latest.composition)) break;
+    const now = Date.now();
+    if (detailed && job && !pageVisible) {
+      hiddenSince ??= now;
+      await setStep(job, 'Откройте рабочее окно с товаром. Сбор приостановлен.');
+      if (now - hiddenSince > 60000) {
+        throw new HiddenWindow('Окно товара скрыто. Разверните окно при следующем запуске.');
+      }
+      await pause(750);
+      continue;
+    }
+    if (hiddenSince) {
+      deadline += now - hiddenSince;
+      hiddenSince = null;
+    }
+    if (latest.title && detailed) {
+      await setStep(job, 'Ищу состав в описании и характеристиках…');
+      if (now - lastScroll >= 950) {
+        lastScroll = now;
+        if (!opened && attempts % 2 === 0) {
+          opened = (await read(tabId, {action: 'openDescription', sku})).opened;
+          if (opened) {
+            // Give the browser time for the site's own scrolling and lazy widgets.
+            lastScroll += 900;
+            await pause(450);
+            continue;
+          }
+        }
+        const viewport = await read(tabId, {action: 'scrollProduct', sku});
+        attempts++;
+        // Retry the description anchor once after the page has hydrated.
+        if (!retriedAnchor && (viewport.bottom || attempts >= 7)) {
+          retriedAnchor = true;
+          opened = false;
+        }
+      }
+    } else if (latest.title && !detailed && attempts === 0) {
+      // The optional quick mode still collects ingredients already on the page.
+      attempts++;
+      await read(tabId, {action: 'scrollProduct', sku});
+    }
+    await pause(450);
+  }
+  if (job?.stop) return null;
+  if (!latest.title) throw new PageFailure('Карточка не загрузилась.');
+  if (!library.hasComposition(latest.composition)) {
+    latest.composition = null;
+    latest.composition_source = null;
+  }
+  return latest;
+}
+
 async function fullProduct(tabId, item, job) {
   const page = await waitForProductTab(tabId, job);
   if (!page) return null;
   if (page.sku !== item.sku) throw new PageFailure('Ozon открыл другой артикул.');
   await context(tabId);
-  // Read the live DOM as the page renders and use its own description action if present.
-  const deadline = Date.now() + (job.visible ? 8500 : 5500);
-  let latest;
-  let opened = false;
-  let attempts = 0;
-  while (!job.stop && Date.now() < deadline) {
-    const data = await read(tabId, {action: 'product', sku: item.sku});
-    if (data.wrongSku) throw new PageFailure('Ozon открыл карточку с другим SKU.');
-    if (data.title) {
-      latest = {...latest, ...Object.fromEntries(Object.entries(data).filter(([, value]) => value != null)),
-        characteristics: {...latest?.characteristics, ...data.characteristics}};
-      if (data.composition_source === 'description') break;
-      // Some product pages add the description after navigating to its anchor.
-      if (!opened) opened = (await read(tabId, {action: 'openDescription'})).opened;
-      if ((!opened || attempts >= 3) && attempts % 2 === 0) {
-        await read(tabId, {action: 'scrollProduct'});
-      }
-      attempts++;
-    }
-    await pause(500);
-  }
-  if (job.stop) return null;
-  if (!latest) throw new PageFailure('Карточка не загрузилась.');
-  return {...item, ...latest, price: latest.price ?? item.price, collected_at: new Date().toISOString()};
+  const latest = await loadDetails(tabId, item.sku, job);
+  if (!latest) return null;
+  const time = new Date().toISOString();
+  const row = {...item, ...latest, price: latest.price ?? item.price, collected_at: time};
+  if (latest.composition) row.composition_collected_at = time;
+  return row;
 }
 
 // The requested count is the number of NEW products. A whole visible screen
@@ -146,8 +216,8 @@ async function openWorkTab(job) {
     const tab = await chrome.tabs.create({url: 'about:blank', active: false, windowId: job.windowId});
     return tab.id;
   }
-  const win = await chrome.windows.create({url: 'about:blank', type: 'normal', focused: false,
-    width: 1060, height: 800});
+  const win = await chrome.windows.create({url: 'about:blank', type: 'normal', focused: true,
+    width: 1140, height: 860});
   const [tab] = await chrome.tabs.query({windowId: win.id, active: true});
   if (!tab) throw new PageFailure('Не удалось открыть рабочее окно.');
   return tab.id;
@@ -189,7 +259,7 @@ async function collect(job, list, source, skipped) {
         }
       }
       if (job.stop) break;
-      await updateJob(job, {tabId, workSku: item.sku});
+      await updateJob(job, {tabId, workSku: item.sku, step: 'Загружаю карточку ' + (job.attempted + 1) + ' из ' + list.length + '…'});
       let row;
       let problem;
       try {
@@ -198,28 +268,37 @@ async function collect(job, list, source, skipped) {
         if (!row) break;
       } catch (error) {
         if (job.stop) break;
+        if (error instanceof HiddenWindow) throw error;
         try { await chrome.tabs.get(tabId); }
         catch { throw new PageFailure('Рабочая вкладка закрыта. Собранные товары сохранены.'); }
         problem = error;
         row = {...item, status: 'error', error: reason(error)};
       }
-      // A single manually entered SKU should never create an empty failed row.
-      if (problem && !source) throw problem;
-      const change = await library.merge(job.collectionId, [row]);
-      if (!source) note = mergeNote(change, row);
-      await updateJob(job, {attempted: job.attempted + 1, errors: job.errors + Number(!!problem)});
+      // Do not turn a saved product into a failed row on a composition retry.
+      if (problem && job.kind === 'single') throw problem;
+      const found = library.hasComposition(row.composition);
+      if (job.kind !== 'retry' || (!problem && found)) {
+        if (job.kind === 'retry' && item.price != null) row.price = item.price;
+        const change = await library.merge(job.collectionId, [row]);
+        if (job.kind === 'single') note = mergeNote(change, row);
+      }
+      await updateJob(job, {attempted: job.attempted + 1, errors: job.errors + Number(!!problem),
+        found: job.found + Number(found)});
       if (problem instanceof Restricted) throw problem;
     }
     if (job.stop) {
       status = 'stopped';
       note = 'Сбор остановлен. Уже добавленные товары сохранены.';
+    } else if (job.kind !== 'single' && job.found < job.attempted) {
+      note = [note, 'Без состава — ' + (job.attempted - job.found) +
+        '. Можно повторить поиск только для пропусков.'].filter(Boolean).join(' ');
     }
   } catch (error) {
     status = error instanceof Restricted ? 'blocked' : 'error';
     note = reason(error);
   } finally {
     await closeWorkTab(tabId, job.workSku);
-    try { await updateJob(job, {status, note, tabId: null, discovering: false}); }
+    try { await updateJob(job, {status, note, step: '', tabId: null, discovering: false}); }
     finally { running = null; }
   }
 }
@@ -257,8 +336,8 @@ function mergeNote(change, card) {
   let text = card ? (change.added ? 'Карточка добавлена.' :
     change.enriched ? 'Карточка дополнена.' : 'Товар уже есть в подборке.') :
     'Добавлено — ' + change.added + '. Совпадений — ' + change.duplicates + '. Дополнено — ' + change.enriched + '.';
-  if (card && !card.composition && change.added) {
-    text += ' Состав не найден. Прокрутите до состава и добавьте карточку ещё раз.';
+  if (card && !library.hasComposition(card.composition) && change.added) {
+    text += ' Состав не найден. Нажмите «Дособрать составы» или проверьте раздел «Состав» в карточке.';
   }
   return text;
 }
@@ -285,9 +364,22 @@ async function start(message, active) {
   const keep = active && (append || !active.count);
   const query = source ? new URL(source.url).searchParams.get('text') : '';
   const collectionId = keep ? active.id : await library.create(query || '');
+  return begin({kind: single ? 'single' : 'batch', collectionId, target: count,
+    visible: single || message.visible !== false}, items, source, skipped);
+}
+
+async function retry(active) {
+  if (!active) throw new PageFailure('Выберите подборку для повторного поиска составов.');
+  const missing = (await library.rows(active.id)).filter(row => !library.hasComposition(row.composition))
+    .map(({sku, url, price}) => ({sku, url, price}));
+  if (!missing.length) return snapshot('У всех товаров уже есть состав.');
+  return begin({kind: 'retry', collectionId: active.id, target: missing.length, visible: true}, missing);
+}
+
+async function begin(options, items, source = null, skipped = []) {
   const job = {
-    collectionId, status: 'running', target: count, attempted: 0, errors: 0, note: '',
-    tabId: null, windowId: source?.windowId, visible: message.visible === true,
+    ...options, status: 'running', attempted: 0, found: 0, errors: 0, note: '', step: '',
+    tabId: null, windowId: source?.windowId,
     discovering: !!source, stop: false,
   };
   await updateJob(job);
@@ -340,6 +432,8 @@ async function handle(message) {
     case 'start':
     case 'addItem':
       return start(message, active);
+    case 'retry':
+      return retry(active);
     default:
       throw new PageFailure('Неизвестная команда.');
   }

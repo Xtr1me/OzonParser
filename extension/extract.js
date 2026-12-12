@@ -2,8 +2,14 @@ function extractOzonPage({action, sku, limit = Infinity}) {
   const productWidgets = '[data-widget*="characteristic" i], [data-widget*="description" i], [data-widget*="richContent" i]';
   const recommendation = /(recommend|recom|similar|related|cross.?sell|up.?sell|personal|recent|viewed|смотрели|рекоменд|похож|покупают вместе|вам могут понравиться)/i;
   const headings = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
-  const compositionName = /^(?:(?:полный\s+)?состав(?:\s*(?:\/\s*inci|\(inci\)))?|inci)\s*:?$/i;
-  const nextSection = /^(?:описание|способ применения|применение|меры предосторожности|характеристики|комплектация|условия хранения|показания|противопоказания|похожие товары)\s*(?::|$)/i;
+  const compositionLabel = String.raw`(?:полный\s+состав\s+)?(?:полный\s+)?состав(?:\s+(?:товара|продукта|ингредиентов))?(?:\s*(?:\/\s*inci|\(\s*inci\s*\)))?|inci(?:\s*\(\s*состав\s*\))?|ingredients`;
+  const compositionName = new RegExp('^(?:' + compositionLabel + ')\\s*[:：]?$', 'iu');
+  const compositionPrefix = new RegExp('^(' + compositionLabel + ')\\s*[:：–—]\\s*', 'iu');
+  const sectionLabel = 'описание(?: товара)?|о товаре|способ(?:ы)? применения|рекомендации по применению|применение|' +
+    'меры предосторожности|характеристики|комплектация|условия хранения|срок годности|показания|противопоказания|' +
+    'пищевая ценность|дополнительная информация|похожие товары';
+  const nextSection = new RegExp('^(?:' + sectionLabel + ')\\s*(?:[:：–—]|$)', 'iu');
+  const inlineSections = new RegExp('(?<=[.!?;])\\s+(?=(?:' + compositionLabel + '|' + sectionLabel + ')\\s*[:：])', 'iu');
   const clean = value => String(value ?? '').replace(/[\u00A0\u202F]/g, ' ')
     .split(/\r?\n/).map(line => line.replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n');
   const inline = value => clean(value).replace(/\n/g, ' ');
@@ -199,10 +205,10 @@ function extractOzonPage({action, sku, limit = Infinity}) {
     };
     for (const term of document.querySelectorAll('dt')) {
       const value = term.nextElementSibling;
-      if (value?.matches('dd') && showing(term) && !inRecommendations(term)) set(read(term), read(value));
+      if (value?.matches('dd') && renderedDetails(term) && renderedDetails(value)) set(read(term), read(value));
     }
     for (const row of document.querySelectorAll('table tr,[role=row]')) {
-      if (!showing(row) || !row.closest(productWidgets) || inRecommendations(row)) continue;
+      if (!renderedDetails(row) || !row.closest(productWidgets + ',#characteristics,#section-characteristics,[data-section="characteristics"]')) continue;
       const cells = row.querySelectorAll(':scope > th,:scope > td,:scope > [role=cell],:scope > [role=rowheader]');
       if (cells.length === 2) set(read(cells[0]), read(cells[1]));
     }
@@ -211,54 +217,232 @@ function extractOzonPage({action, sku, limit = Infinity}) {
     }
     return result;
   };
-  const afterLabel = label => {
-    const lines = [];
-    let node = label;
-    // A heading can be wrapped separately from its text.
-    for (let depth = 0; !node.nextElementSibling && depth < 3; depth++) {
-      const parent = node.parentElement;
-      if (!parent || parent.matches('main,body') || read(parent) !== read(node)) break;
-      node = parent;
-    }
-    for (let part = node.nextElementSibling; part; part = part.nextElementSibling) {
-      const text = read(part);
-      if (part.matches(headings) || part.querySelector(headings) ||
-          nextSection.test(inline(text)) || compositionName.test(inline(text))) break;
-      if (showing(part)) lines.push(text);
-    }
-    return clean(lines.join('\n'));
+  const reviewsSection = /^(?:отзывы(?: о товаре| покупателей)?|вопросы(?: о товаре| покупателей| и ответы)?|ответы на вопросы|фото покупателей|customer reviews|questions and answers)(?:\s*[:(]?\s*[\d ]+\)?)?\s*$/iu;
+  const detailExclusion = /reviews?|feedback|questions?|customer.?photos|comments?|отзыв|вопрос/i;
+  const detailWidgets = '[data-widget*="description" i], [data-widget*="richContent" i], [itemprop="description"], ' +
+    '#description, #section-description, [id^="section-description-"], [data-section="description"], [data-testid*="product-description" i]';
+  const compositionWidgets = '[itemprop="ingredients"], [data-widget*="composition" i], #composition, [data-section="composition"]';
+  const descriptionName = /^(?:описание(?: товара)?|о товаре|product description)$/iu;
+  const detailSku = sku ?? oid(location.href)?.sku;
+  const controls = 'a,button,[role="button"],[role="link"],[role="tab"]';
+  const detailNodes = new WeakMap();
+  const inProductDetails = node => {
+    if (!node || node === document.body) return true;
+    if (detailNodes.has(node)) return detailNodes.get(node);
+    const markers = [node.getAttribute('data-widget'), node.id, node.getAttribute('aria-label')].join(' ');
+    const foreign = ['data-product-id', 'data-product-sku', 'data-sku'].some(attr => {
+      const value = node.getAttribute(attr);
+      return detailSku && /^\d+$/.test(value ?? '') && value !== detailSku;
+    });
+    const section = node.matches('div,section,article,[role="region"],[data-widget]') &&
+      read(node.querySelector(':scope > h2,:scope > h3,:scope > [role="heading"],:scope > header h2,:scope > header h3'));
+    const valid = !foreign && !node.matches('aside,footer,nav,[role="banner"],[role="complementary"],[itemprop="review"]') &&
+      !recommendation.test(markers) && !detailExclusion.test(markers.replace(/preview/ig, '')) &&
+      !(section && (reviewsSection.test(inline(section)) || recommendation.test(section))) &&
+      inProductDetails(node.parentElement);
+    detailNodes.set(node, valid);
+    return valid;
   };
-  const inci = value => {
-    let result = clean(value);
-    const marker = /(?:полный состав\s*(?::|\n)|состав\s*\/\s*inci\s*:|inci\s*:)/ig;
-    const last = Array.from(result.matchAll(marker)).at(-1);
-    if (last) result = result.slice(last.index + last[0].length).trim();
-    return result.replace(/^["'“”]+|["'“”]+$/g, '') || null;
-  };
-  const compositionFromDOM = () => {
-    const candidates = new Set(document.querySelectorAll(headings + ',p,strong,b,summary'));
-    for (const area of document.querySelectorAll(productWidgets)) {
-      if (!showing(area) || inRecommendations(area)) continue;
-      for (const node of area.querySelectorAll('div,span')) candidates.add(node);
+  const renderedDetails = node => showing(node) && inProductDetails(node);
+  const descriptionLocations = () => [...document.querySelectorAll(detailWidgets + ',' + headings)].filter(node =>
+    renderedDetails(node) && !node.matches(controls + ',meta') &&
+    (node.matches(detailWidgets) || descriptionName.test(inline(read(node)))));
+  const visitDescription = target => target.scrollIntoView({block: 'start', behavior: 'instant'});
+  const openDescription = () => {
+    const targets = descriptionLocations();
+    const inDescription = node => !!node.closest(detailWidgets) || targets.some(target =>
+      target.matches(headings) && target.parentElement?.contains(node) &&
+      !target.parentElement.matches('body,main') && (target.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING));
+    const validControl = node => {
+      if (!renderedDetails(node) || node.matches(':disabled,[aria-disabled=true],[download],[target="_blank"]')) return false;
+      if (!node.matches('a[href]')) return true;
+      const url = new URL(node.href);
+      return url.origin === location.origin && url.pathname.replace(/\/$/, '') === location.pathname.replace(/\/$/, '') &&
+        url.search === location.search && node.getAttribute('href').includes('#');
+    };
+    const mode = node => {
+      const label = inline(node.getAttribute('aria-label') || read(node));
+      const pointsToDescription = /^(?:section-)?description(?:-|$)/i.test(node.getAttribute('aria-controls') ?? '');
+      if (/^(?:перейти к описанию(?: товара)?|смотреть описание(?: товара)?|вс[её] описание)$/iu.test(label) ||
+          (descriptionName.test(label) && (node.matches('[role="tab"]') || pointsToDescription) &&
+            node.getAttribute('aria-selected') !== 'true' && node.getAttribute('aria-expanded') !== 'true')) return 'jump';
+      if (inDescription(node) && /^(?:показать полностью|читать полностью|развернуть описание|показать вс[её] описание)$/iu.test(label) &&
+          node.getAttribute('aria-expanded') !== 'true') return 'expand';
+      return null;
+    };
+    const available = [...document.querySelectorAll(controls)].filter(validControl);
+    const clicked = available.find(node => mode(node) === 'expand') ?? available.find(node => mode(node) === 'jump');
+    if (clicked) {
+      clicked.click();
+      return true;
     }
-    const compositions = [];
-    for (const node of candidates) {
-      if (!showing(node) || inRecommendations(node) || node.closest('dl,dt,dd,table,button,a')) continue;
-      const text = read(node);
-      const first = text.split('\n')[0] ?? '';
-      if (compositionName.test(text)) {
-        const value = inci(afterLabel(node));
-        if (value) compositions.push(value);
+    const accordion = [...document.querySelectorAll('details:not([open]) > summary')].find(node =>
+      renderedDetails(node) && (descriptionName.test(inline(read(node))) || compositionName.test(inline(read(node)))));
+    if (accordion) {
+      accordion.click();
+      return true;
+    }
+    const anchor = targets[0];
+    if (!anchor || anchor.getBoundingClientRect().top < window.innerHeight * 0.75) return false;
+    visitDescription(anchor);
+    return true;
+  };
+  const scrollProduct = () => {
+    const viewport = window.innerHeight;
+    const locations = descriptionLocations().map(node => ({node, rect: node.getBoundingClientRect()}));
+    const atDescription = locations.some(({rect}) => rect.top < viewport && rect.bottom > 0);
+    const target = !atDescription && locations.find(({rect}) => rect.top >= viewport)?.node;
+    if (target) visitDescription(target);
+    else window.scrollBy({top: Math.max(100, Math.floor(viewport * 0.8)), behavior: 'instant'});
+    const height = document.scrollingElement?.scrollHeight ?? document.documentElement.scrollHeight;
+    const position = window.scrollY;
+    return {position, height, bottom: Math.ceil(position + viewport) >= height - 2, visible: document.visibilityState === 'visible'};
+  };
+
+  const missingComposition = /^(?:нет(?: данных(?: о составе)?| состава)?|не указано?|состав (?:не указан|отсутствует)|отсутствует|n\/?a|none|null|[.\s…—-]+)[.!]?$/iu;
+  const compositionText = value => {
+    const text = clean(value).replace(/^["'“”«]+|["'“”»]+$/g, '').trim();
+    return text && !missingComposition.test(text) ? text : null;
+  };
+  const compositionParts = text => text.split(/[,;•\n]/).map(inline).filter(Boolean);
+  const inlineList = text => {
+    const promotion = /(?:^|[\s,.;])(?:подходит|подойд[её]т|помогает|гарантирует|обеспечивает|дарит|предназначен[ао]?)(?=\s|[,.!?:]|$)/iu;
+    return !promotion.test(text) && compositionParts(text).every(part => part.split(/\s+/).length <= 12);
+  };
+  const unrelatedHeading = text => reviewsSection.test(text) || recommendation.test(text);
+  const isBoundary = text => nextSection.test(text) || unrelatedHeading(text);
+  const compositionTokens = root => {
+    const tokens = [];
+    let line = '';
+    const flush = () => {
+      const text = inline(line);
+      if (text) tokens.push({text});
+      line = '';
+    };
+    const visit = node => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const text = node.nodeValue.replace(/\s+/g, ' ');
+        line += text;
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE || node.matches('script,style,template,svg,meta')) return;
+      if (!inProductDetails(node)) {
+        flush();
+        tokens.push({boundary: true});
+        return;
+      }
+      const style = getComputedStyle(node);
+      if (style.display !== 'contents' && !showing(node)) return;
+      if (node.matches('br')) {
+        flush();
+        return;
+      }
+      if (node.matches(controls + ',dd,dt,table')) {
+        flush();
+        return;
+      }
+      const semantic = node.matches(headings);
+      const shortLabel = (semantic || node.matches('b,strong,span,p,div,summary')) &&
+        (node.textContent?.length ?? 0) <= 120 ? inline(read(node)) : '';
+      const named = compositionName.test(shortLabel) || nextSection.test(shortLabel);
+      if (semantic || named) {
+        flush();
+        const level = Number(node.getAttribute('aria-level')) || Number(node.localName[1]) || (semantic ? 2 : 0);
+        const text = semantic ? inline(read(node)) : shortLabel;
+        if (text) tokens.push({text, level});
+        return;
+      }
+      const block = !/^inline/.test(style.display) && style.display !== 'contents';
+      if (block) flush();
+      const raw = node.childElementCount === 0 && node.textContent;
+      if (raw && /^(?:pre|break-spaces)/.test(style.whiteSpace)) {
+        flush();
+        for (const text of clean(raw).split('\n')) if (text) tokens.push({text});
       } else {
-        const label = first.match(/^(?:(?:полный\s+)?состав(?:\s*(?:\/\s*inci|\(inci\)))?|inci)\s*:\s*/i);
-        if (!label || node.children.length > 1 || node.querySelector(headings)) continue;
-        const lines = text.slice(label[0].length).split('\n');
-        const end = lines.findIndex(line => nextSection.test(line));
-        const value = inci(lines.slice(0, end === -1 ? undefined : end).join('\n'));
-        if (value) compositions.push(value);
+        for (const child of node.childNodes) visit(child);
+      }
+      if (block) flush();
+    };
+    visit(root);
+    flush();
+    return tokens;
+  };
+  const compositionsFromTokens = tokens => {
+    const found = [];
+    let current;
+    const finish = () => {
+      if (!current) return;
+      const value = compositionText(current.lines.join('\n'));
+      if (value && (!current.inline || inlineList(value))) found.push({value, priority: current.priority});
+      current = null;
+    };
+    const parts = tokens.flatMap(token => token.text
+      ? token.text.split(inlineSections).map((text, index) => ({text, level: index ? 0 : token.level}))
+      : [token]);
+    let unrelatedLevel = 0;
+    for (const {text, level = 0, boundary} of parts) {
+      if (boundary) {
+        finish();
+        continue;
+      }
+      if (unrelatedHeading(text) && level) {
+        finish();
+        unrelatedLevel = level;
+        continue;
+      }
+      if (unrelatedLevel) {
+        if (!level || level > unrelatedLevel) continue;
+        unrelatedLevel = 0;
+      }
+      const prefix = text.match(compositionPrefix);
+      const label = prefix?.[1] || (compositionName.test(text) ? text : null);
+      if (label) {
+        finish();
+        const value = prefix && text.slice(prefix[0].length).trim();
+        current = {level, lines: value ? [value] : [], inline: !!value && !level, priority: /(?:полный|inci)/iu.test(label) ? 2 : 1};
+      } else if (current) {
+        if (isBoundary(text) || (level && (!current.level || level <= current.level))) finish();
+        else current.lines.push(text);
       }
     }
-    return compositions.sort((first, second) => second.length - first.length)[0] ?? null;
+    finish();
+    return found;
+  };
+  const compositionFromDOM = () => {
+    const descriptions = descriptionLocations().filter(node => node.matches(detailWidgets));
+    const roots = new Set(descriptions.filter(node => !descriptions.some(parent => parent !== node && parent.contains(node))));
+    for (const node of document.querySelectorAll(headings + ',p,b,strong,summary')) {
+      const preview = (node.textContent ?? '').trim().replace(/\s+/g, ' ');
+      if ((!compositionName.test(preview) && !compositionPrefix.test(preview) && !preview.split(inlineSections).slice(1).some(text => compositionPrefix.test(text))) ||
+          !renderedDetails(node) || node.closest('dl,dt,dd,table,' + controls) ||
+          descriptions.some(root => root.contains(node))) continue;
+      let branch = node;
+      for (let depth = 0; depth < 5; depth++) {
+        const parent = branch.parentElement;
+        if (!parent || parent.matches('body,main,section,article') || read(parent) !== read(branch)) break;
+        branch = parent;
+      }
+      roots.add(branch.parentElement ?? branch);
+    }
+    const candidates = [...roots].flatMap(root => compositionsFromTokens(compositionTokens(root)));
+    for (const node of document.querySelectorAll(compositionWidgets)) {
+      if (!renderedDetails(node) || node.matches(controls)) continue;
+      const tokens = compositionTokens(node);
+      const explicit = compositionsFromTokens(tokens);
+      if (explicit.length) candidates.push(...explicit);
+      else if (node.matches('[itemprop="ingredients"]')) {
+        const value = compositionText(tokens.map(token => token.text).filter(Boolean).join('\n'));
+        if (value) candidates.push({value, priority: 2});
+      }
+    }
+    return candidates.sort((a, b) => b.priority - a.priority || b.value.length - a.value.length)[0]?.value ?? null;
+  };
+  const compositionFromSchemaDescription = value => {
+    if (typeof value !== 'string') return null;
+    const tokens = clean(value).split('\n').filter(Boolean).map(text => ({text}));
+    const candidates = compositionsFromTokens(tokens);
+    return candidates.sort((a, b) => b.priority - a.priority || b.value.length - a.value.length)
+      .find(({value}) => compositionParts(value).length > 1 && inlineList(value))?.value ?? null;
   };
   const productPrices = () => {
     const roots = [...document.querySelectorAll('[data-widget*="webPrice" i], [data-widget="price"], [itemprop=offers]')]
@@ -295,10 +479,12 @@ function extractOzonPage({action, sku, limit = Infinity}) {
       (expected && identify(expected).find(id => id !== sku)) ||
       (!expected && products.length === 1 && identify(products[0])[0]);
     if (id) return {wrongSku: id};
-    const characteristics = properties(schema);
-    const fallbackComposition = Object.entries(characteristics).find(([key]) => compositionName.test(key))?.[1];
+    const productSchema = expected ?? (products.length === 1 ? schema : null);
+    const characteristics = properties(productSchema);
+    const fallbackComposition = compositionText(Object.entries(characteristics).find(([key]) => compositionName.test(key))?.[1]);
     const descriptionComposition = compositionFromDOM();
-    const schemaComposition = typeof schema?.ingredients === 'string' ? schema.ingredients : null;
+    const schemaIngredients = typeof productSchema?.ingredients === 'string' ? compositionText(productSchema.ingredients) : null;
+    const schemaComposition = schemaIngredients || compositionFromSchemaDescription(productSchema?.description);
     const source = descriptionComposition || fallbackComposition || schemaComposition;
     const description = [...document.querySelectorAll('[itemprop=description], [data-widget*="webDescription" i]')].find(node =>
       showing(node) && !inRecommendations(node));
@@ -326,7 +512,7 @@ function extractOzonPage({action, sku, limit = Infinity}) {
       reviews: numeric(schema?.aggregateRating?.reviewCount ?? (itemValue('reviewCount') || reviews?.[1])),
       brand: inline(schema?.brand?.name || (typeof schema?.brand === 'string' ? schema.brand : '') ||
         Object.entries(characteristics).find(([key]) => /^(?:бренд|торговая марка)$/i.test(key))?.[1] || itemValue('brand')) || null,
-      composition: inci(source),
+      composition: source,
       description: clean(schema?.description || itemValue('description') || read(description)) || null,
       characteristics,
       composition_source: descriptionComposition ? 'description' : fallbackComposition ? 'characteristics' : schemaComposition ? 'json_ld' : null,
@@ -349,20 +535,7 @@ function extractOzonPage({action, sku, limit = Infinity}) {
     if (next && !next.url) next.node.click();
     return {next: next && (next.url ?? true)};
   }
-  if (action === 'openDescription') {
-    const link = [...document.querySelectorAll('a,button,[role=button],[role=link]')].find(node => {
-      if (!showing(node) || inRecommendations(node) || !/^перейти к описанию$/i.test(inline(read(node)))) return false;
-      if (!node.matches('a[href]')) return true;
-      const url = new URL(node.href);
-      return url.origin === location.origin && url.pathname === location.pathname;
-    });
-    link?.click();
-    return {opened: !!link};
-  }
-  if (action === 'scrollProduct') {
-    const target = [...document.querySelectorAll(productWidgets)].reverse().find(node => showing(node) && !inRecommendations(node));
-    if (target) target.scrollIntoView({block: 'center', behavior: 'instant'});
-    else window.scrollBy(0, window.innerHeight * 1.5);
-  }
+  if (action === 'openDescription') return {opened: openDescription()};
+  if (action === 'scrollProduct') return scrollProduct();
   return {};
 }
