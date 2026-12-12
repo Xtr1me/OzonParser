@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from openpyxl import load_workbook
 from playwright.sync_api import expect, sync_playwright
+from ozonparser import __version__ as HOST_VERSION
 from tools.collections_check import HOME, ROOT, browser, active
 
 
@@ -41,7 +42,7 @@ def run(download, native=False, from_json=None):
         if native:
             response = popup.evaluate("""() => (globalThis.browser ?? chrome).runtime.sendNativeMessage(
                 'local.ozonparser.excel',{action:'ping'})""")
-            assert response.get("ok") and response.get("version") == popup.locator("#version").inner_text(), response
+            assert response.get("ok") and response.get("version") == HOST_VERSION, response
             print("Chrome host version",response["version"])
         # Use a fake reply for the two actions that would launch a visible Excel window.
         worker = popup.context.service_workers[0]

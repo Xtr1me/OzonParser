@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OzonParser",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Товары Ozon в Excel, CSV и JSON. Собирайте цены, составы и характеристики, добавляйте отдельные карточки и заполняйте пропуски.",
   "permissions": [
     "scripting",
@@ -14,9 +14,29 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "OzonParser"
+    "default_title": "OzonParser",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "20": "icons/icon-20.png",
+      "24": "icons/icon-24.png",
+      "32": "icons/icon-32.png",
+      "40": "icons/icon-40.png",
+      "48": "icons/icon-48.png",
+      "64": "icons/icon-64.png"
+    }
   },
   "background": {
     "service_worker": "worker.js"
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "20": "icons/icon-20.png",
+    "24": "icons/icon-24.png",
+    "32": "icons/icon-32.png",
+    "40": "icons/icon-40.png",
+    "48": "icons/icon-48.png",
+    "64": "icons/icon-64.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
   }
 }

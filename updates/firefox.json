@@ -1,0 +1,18 @@
+{
+  "addons": {
+    "ozonparser@xtr1me.local": {
+      "updates": [
+        {
+          "version": "0.4.1",
+          "update_link": "https://github.com/Xtr1me/OzonParser/releases/download/v0.4.1/OzonParser-firefox-0.4.1.xpi",
+          "update_hash": "sha256:7c971c432da6270453d4560470be4ee907ac451fa6972b734f8ba697962b5093",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "140.0"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -270,8 +270,9 @@ const library = (() => {
       const settings = await getSettings(store('settings'));
       const records = orderCollections(await result(store('collections').getAll()));
       for (const record of records) await ensureCounts(store, record);
-      const collections = records.map(({id, name, count, compositions, characteristicsCount, errors, excelRun}) =>
-        ({id, name, count, compositions, characteristicsCount, errors, excelRun}));
+      const collections = records.map(({id, name, count, compositions, characteristicsCount, errors, excelRun, batch}) =>
+        ({id, name, count, compositions, characteristicsCount, errors, excelRun,
+          pendingCount: batch?.items.length ?? 0, batchTotal: batch?.total ?? 0, paused: !!batch?.paused}));
       return {activeId: settings.activeId, collections};
     });
   }
@@ -330,7 +331,42 @@ const library = (() => {
     });
   }
 
-  async function merge(id, source, {fillOnly = false} = {}) {
+  // Keep the remaining search results with their collection, separate from the
+  // short-lived progress of a retry, an import or a manual single-card addition.
+  async function getBatch(id) {
+    checkId(id);
+    return transact(['collections'], 'readonly', async store =>
+      (await findCollection(store('collections'), id)).batch);
+  }
+
+  async function setBatch(id, items, visible) {
+    checkId(id);
+    const queue = items && inputRows(items);
+    return transact(['collections'], 'readwrite', async store => {
+      const collections = store('collections');
+      const record = await findCollection(collections, id);
+      if (queue) {
+        if (record.batch) throw new CollectionError('Сначала завершите начатый сбор в этой подборке.');
+        record.batch = {items: queue, total: queue.length, visible, paused: false};
+      } else {
+        delete record.batch;
+      }
+      await result(collections.put(record));
+    });
+  }
+
+  async function pauseBatch(id, paused = true) {
+    checkId(id);
+    return transact(['collections'], 'readwrite', async store => {
+      const collections = store('collections');
+      const record = await findCollection(collections, id);
+      if (!record.batch) return;
+      record.batch.paused = paused;
+      await result(collections.put(record));
+    });
+  }
+
+  async function merge(id, source, {fillOnly = false, finishError = false} = {}) {
     if (id !== null) checkId(id);
     const imported = inputRows(source);
     return transact(allStores, 'readwrite', async store => {
@@ -365,7 +401,18 @@ const library = (() => {
           enriched.add(row.sku);
         }
       }
-      if (added || enriched.size) await result(collections.put(collection));
+      // Commit the row and its checkpoint atomically. A gated card is recorded
+      // for export but stays first in line until it really loads.
+      const batch = collection.batch;
+      let advanced = false;
+      if (batch) {
+        const finished = new Set(imported.filter(row => finishError || !failed(row)).map(row => row.sku));
+        const pending = batch.items.filter(item => !finished.has(item.sku));
+        advanced = pending.length !== batch.items.length;
+        if (!pending.length) delete collection.batch;
+        else batch.items = pending;
+      }
+      if (added || enriched.size || advanced) await result(collections.put(collection));
       return {id: collection.id, added, duplicates: imported.length - added, enriched: enriched.size};
     });
   }
@@ -380,5 +427,6 @@ const library = (() => {
   }
 
   return {state, create, select, remove, rename, rows, merge, rememberWorkbook,
+    getBatch, setBatch, pauseBatch,
     hasComposition, hasCharacteristics, hasDetail};
 })();

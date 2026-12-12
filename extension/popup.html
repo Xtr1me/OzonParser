@@ -10,7 +10,10 @@
   <script src="popup.js" defer></script>
 </head>
 <body>
-  <header class="brand"><h1>OzonParser</h1><small id="version"></small></header>
+  <header class="brand">
+    <img src="icons/icon-32.png" srcset="icons/icon-64.png 2x, icons/icon-96.png 3x" width="32" height="32" alt="">
+    <h1>OzonParser</h1><small id="version"></small>
+  </header>
   <main>
     <section aria-labelledby="collection-title">
       <div class="heading"><h2 id="collection-title"><label for="collection">Подборка</label></h2>
@@ -35,6 +38,18 @@
         <span id="characteristics-stat">С характеристиками <b id="total-characteristics">0</b></span>
         <span id="error-stat" hidden></span>
       </p>
+      <div id="pending" hidden>
+        <div class="row">
+          <button id="resume" class="primary" type="button" disabled>Продолжить сбор</button>
+          <button id="discard" class="link" type="button" aria-controls="discard-confirm" aria-expanded="false">Сбросить очередь</button>
+        </div>
+        <p id="resume-hint" class="hint"></p>
+        <div id="discard-confirm" hidden>
+          <p>Убрать оставшиеся ссылки из очереди? Собранные товары останутся в подборке.</p>
+          <div class="row"><button id="confirm-discard" class="danger" type="button">Сбросить очередь</button>
+          <button id="cancel-discard" type="button">Отмена</button></div>
+        </div>
+      </div>
       <div class="row retries">
         <button id="retry" class="tint" type="button" title="Открыть в отдельном окне только карточки без состава" hidden disabled>Дособрать составы</button>
         <button id="retry-characteristics" class="tint" type="button" title="Открыть в отдельном окне только карточки без характеристик" hidden disabled>Дособрать характеристики</button>
@@ -76,6 +91,7 @@
           <div class="row batch-row"><input id="count" type="number" min="1" max="100" step="1" value="50" required>
             <button id="start" class="primary" type="submit">Собрать карточки</button>
             <button id="append" type="button">Добавить ещё</button></div>
+          <button id="top-up" type="button" class="link" hidden disabled>Добрать до заданного количества</button>
           <label class="check"><input id="visible" type="checkbox" checked aria-describedby="visible-hint">Открывать карточки в активном окне</label>
           <p id="visible-hint" class="hint">Не сворачивайте окно до конца сбора.</p>
           <p id="batch-hint" class="hint"></p>

@@ -26,9 +26,9 @@
   <main>
     <h1><img src="docs/images/header.svg" alt="Начало работы с OzonParser"></h1>
     <header>
-      <h2>1. Распакуйте архив и подключите расширение</h2>
-      <p><b>Chrome.</b> Введите <code>chrome://extensions/</code> в адресную строку. Включите <b>Режим разработчика</b>, нажмите <b>Загрузить распакованное расширение</b> и выберите папку <code>extension</code>.</p>
-      <p><b>Firefox.</b> Введите <code>about:debugging#/runtime/this-firefox</code>. Нажмите <b>Загрузить временное дополнение…</b> и выберите <code>manifest.json</code> в папке <code>firefox</code> из полного архива или в распакованном ZIP Firefox. Версия без подписи работает до перезапуска, сохраняйте подборки в JSON.</p>
+      <h2>1. Подключите расширение</h2>
+      <p><b>Chrome.</b> Распакуйте <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.1/OzonParser-extension-0.4.1.zip">ZIP расширения 0.4.1</a> в папку приложения Windows с заменой файлов, если используете помощник Excel. Введите <code>chrome://extensions/</code> в адресную строку. Включите <b>Режим разработчика</b>, нажмите <b>Загрузить распакованное расширение</b> и выберите папку <code>extension</code>.</p>
+      <p><b>Firefox.</b> <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.1/OzonParser-firefox-0.4.1.xpi">Скачайте подписанный XPI</a>. Если файл сохранился на диск, откройте <code>about:addons</code> → шестерёнка → <b>Установить дополнение из файла…</b> и выберите этот файл.</p>
       <p><b>Windows.</b> Для открытия таблиц одним нажатием один раз запустите <code>Connect-Excel.cmd</code> из полного архива. Для скачивания XLSX из браузера эта настройка не нужна.</p>
       <details>
         <summary>У меня уже есть OzonParser в Chrome</summary>
@@ -43,7 +43,7 @@
       </article>
       <article>
         <h2>3. Проверьте результат</h2>
-        <p>Сверьте три счётчика. Кнопки дособора откроют только карточки с пропусками. Затем нажмите <b>Открыть в Excel</b> или <b>Скачать XLSX</b>.</p>
+        <p>Сверьте три счётчика. Если работа прервалась, нажмите <b>Продолжить сбор</b>. Для заполнения пропусков используйте кнопки дособора. Затем нажмите <b>Открыть в Excel</b> или <b>Скачать XLSX</b>.</p>
         <img src="docs/images/details.png" width="394" alt="В подборке пяти товаров один без характеристик">
       </article>
     </div>
@@ -56,7 +56,7 @@
         <img src="docs/images/windows.png" width="543" alt="Окно приложения после импорта JSON">
       </details>
     </article>
-    <footer>Для связи с установленным Excel понадобится <a href="https://github.com/Xtr1me/OzonParser/releases/tag/v0.4.0">полный архив Windows</a>. <a href="https://github.com/Xtr1me/OzonParser/blob/v0.4.0/docs/GUIDE.md">Подробная инструкция</a></footer>
+    <footer>Для связи с установленным Excel понадобится <a href="https://github.com/Xtr1me/OzonParser/releases/tag/v0.4.0">полный архив Windows</a>. <a href="https://github.com/Xtr1me/OzonParser/blob/v0.4.1/docs/GUIDE.md">Подробная инструкция</a></footer>
   </main>
 </body>
 </html>

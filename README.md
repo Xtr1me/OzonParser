@@ -3,13 +3,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.0/OzonParser-0.4.0-windows-x64.zip"><img src="docs/images/windows-zip.svg" width="260" alt="Скачать приложение Windows x64, помощник Excel и оба расширения"></a>
-  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.0/OzonParser-extension-0.4.0.zip"><img src="docs/images/chrome-zip.svg" width="260" alt="Скачать расширение Chrome"></a>
-  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.0/OzonParser-firefox-0.4.0-unsigned.zip"><img src="docs/images/firefox-zip.svg" width="260" alt="Скачать неподписанное расширение Firefox для временной установки"></a>
+  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.0/OzonParser-0.4.0-windows-x64.zip"><img src="docs/images/windows-zip.svg" width="260" alt="Скачать приложение Windows x64 и помощник Excel"></a>
+  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.1/OzonParser-extension-0.4.1.zip"><img src="docs/images/chrome-zip.svg" width="260" alt="Скачать расширение Chrome"></a>
+  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.1/OzonParser-firefox-0.4.1.xpi"><img src="docs/images/firefox-zip.svg" width="260" alt="Скачать подписанное расширение Firefox"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Xtr1me/OzonParser/releases/tag/v0.4.0">Версия 0.4.0</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Xtr1me/OzonParser/releases/tag/v0.4.1">Расширения 0.4.1</a> &nbsp; · &nbsp;
   <a href="docs/GUIDE.md#update">Как обновить</a> &nbsp; · &nbsp;
   <a href="docs/GUIDE.md">Инструкция</a> &nbsp; · &nbsp;
   <a href="docs/CLI.md">Codex и командная строка</a>
@@ -17,9 +17,9 @@
 
 ## Быстрый старт
 
-**Для открытия в Excel одним нажатием скачайте Windows x64.** Внутри оба расширения и помощник. Для скачивания XLSX, JSON или CSV достаточно расширения вашего браузера.
+**Для сбора и скачивания таблицы достаточно расширения.** Если хотите открывать Excel одной кнопкой, сначала распакуйте архив Windows 0.4.0. В нём лежат прежние версии расширений. [Как подключить Excel к 0.4.1](docs/GUIDE.md#connect)
 
-1. **Распакуйте ZIP и подключите расширение.** В Chrome откройте `chrome://extensions/` → **Режим разработчика** → **Загрузить распакованное расширение** → папка `extension`. В Firefox откройте `about:debugging#/runtime/this-firefox` → **Загрузить временное дополнение** → `manifest.json` из версии Firefox. [Установка до перезапуска Firefox](docs/GUIDE.md#firefox)
+1. **Подключите расширение.** В Firefox откройте [подписанный файл XPI](https://github.com/Xtr1me/OzonParser/releases/download/v0.4.1/OzonParser-firefox-0.4.1.xpi) и подтвердите установку. [Если файл скачался](docs/GUIDE.md#firefox). В Chrome распакуйте ZIP расширения → `chrome://extensions/` → **Режим разработчика** → **Загрузить распакованное расширение** → папка `extension`.
 2. **Попробуйте на пяти товарах.** Откройте выдачу на Ozon. В меню OzonParser введите **5** → **Собрать карточки**. Оставьте рабочее окно на экране.
 3. **Получите таблицу.** Нажмите **Скачать XLSX**. Для запуска Microsoft Excel из браузера один раз выполните `Connect-Excel.cmd` из архива Windows. После этого нажимайте **Открыть в Excel**.
 
@@ -33,6 +33,10 @@
     <td valign="top"><img src="docs/images/details.png" width="400" alt="Пять составов, четыре карточки с характеристиками. Кнопки «Дособрать характеристики», «Открыть в Excel» и «Скачать XLSX»"></td>
   </tr>
 </table>
+
+## Если сбор прервался
+
+Нажмите **Продолжить сбор**. Оставшиеся ссылки сохраняются в выбранной подборке. Если Ozon запросил проверку, сначала восстановите доступ. В старой подборке без очереди откройте выдачу, введите желаемый итог и выберите **Добрать до 50**. [Подробнее](docs/GUIDE.md#resume)
 
 ## Работа с подборкой
 

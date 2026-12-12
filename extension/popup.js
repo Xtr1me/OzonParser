@@ -99,20 +99,35 @@ function confirmAppend(show) {
   }
 }
 
+function confirmDiscard(show) {
+  $('discard-confirm').hidden = !show;
+  $('discard').setAttribute('aria-expanded', String(show));
+  if (show) $('cancel-discard').focus();
+}
+
+function topUp() {
+  const count = active()?.count ?? 0;
+  const target = $('count').valueAsNumber;
+  const available = !!count && !active()?.pendingCount && Number.isInteger(target) && target > count && target <= 100;
+  $('top-up').hidden = !available;
+  if (available) $('top-up').textContent = 'Добрать до ' + target + ' · ещё ' + (target - count);
+}
+
 function controls() {
   const count = active()?.count ?? legacyRows?.length ?? 0;
   const locked = !state || busy || isRunning() || legacyRows !== null;
-  for (const id of ['new', 'import-files', 'import-button', 'name', 'confirm-remove']) $(id).disabled = locked;
+  for (const id of ['new', 'import-files', 'import-button', 'name', 'confirm-remove', 'discard', 'confirm-discard']) $(id).disabled = locked;
   for (const id of ['add-card', 'new-card', 'start', 'append', 'retry', 'retry-characteristics',
-                    'add-item', 'item', 'count', 'visible']) $(id).disabled = locked || !siteGranted;
+                    'resume', 'top-up', 'add-item', 'item', 'count', 'visible']) $(id).disabled = locked || !siteGranted;
   $('grant-site').disabled = busy || isRunning();
   $('collection').disabled = $('manage').disabled = locked || !active();
   $('rename-form').querySelectorAll('button').forEach(button => { button.disabled = locked; });
   $('capture').disabled = !source || busy || isRunning();
   $('new-card').hidden = !count;
   $('add-card').textContent = count ? 'Добавить карточку' : 'Начать с этой карточки';
-  $('append').hidden = !count;
-  $('start').textContent = count ? 'Собрать в новую' : 'Собрать карточки';
+  $('append').hidden = !count || !!active()?.pendingCount;
+  topUp();
+  $('start').textContent = count || active()?.pendingCount ? 'Собрать в новую' : 'Собрать карточки';
   $('save').disabled = $('csv').disabled = $('xlsx').disabled = busy || !count;
   $('open-excel').disabled = $('append-excel').disabled = locked || !count;
   $('append-excel').hidden = !active()?.excelRun;
@@ -123,6 +138,7 @@ function render(next) {
   if (state?.activeId !== next.activeId || next.job?.status === 'running') {
     closeEditor();
     confirmAppend(false);
+    confirmDiscard(false);
   }
   state = next;
   const legacy = !Array.isArray(next.collections);
@@ -148,7 +164,15 @@ function render(next) {
   const missingCharacteristics = characteristics === null ? 0 : count - characteristics;
   $('retry-characteristics').hidden = !selected || missingCharacteristics <= 0;
   $('retry-characteristics').textContent = 'Дособрать характеристики · ' + missingCharacteristics;
-  $('batch-hint').textContent = count
+  const left = selected?.pendingCount;
+  $('pending').hidden = isRunning() || !left;
+  if (left) {
+    $('resume').textContent = 'Продолжить сбор · ещё ' + left;
+    $('resume-hint').textContent = 'В очереди ' + left + ' из ' + selected.batchTotal + '. ' +
+      (selected.paused ? 'Вы остановили сбор вручную.' : (missing || missingCharacteristics)
+        ? 'После успешного дособора очередь продолжится автоматически.' : '');
+  }
+  $('batch-hint').textContent = left ? 'В этой подборке есть незавершённый сбор.' : count
     ? '«Добавить ещё» пропускает повторы.'
     : 'Карточки из выдачи попадут в эту подборку.';
   const job = next.job;
@@ -159,7 +183,7 @@ function render(next) {
     $('progress-title').textContent = retryCharacteristics ? 'Поиск характеристик'
       : job.kind === 'retry' ? 'Повторный поиск составов'
       : job.kind === 'single' ? 'Сбор карточки' : 'Сбор карточек';
-    const attempted = job.attempted || 0;
+    const attempted = (job.offset || 0) + (job.attempted || 0);
     const target = job.target || 0;
     const processed = 'Обработано карточек — ' + attempted + (job.discovering ? '' : ' из ' + target) + '.';
     const foundLabel = retryCharacteristics ? 'Карточек с характеристиками за проход' : 'Составов найдено за проход';
@@ -263,13 +287,23 @@ for (const [button, fresh] of [['add-card', false], ['new-card', true]]) {
   }));
 }
 
-function startBatch(append) {
+function startBatch(append, toTotal = false) {
   if (!$('count').reportValidity()) return;
-  void perform(() => change('start', {tabId: source.id, count: $('count').valueAsNumber,
+  const count = $('count').valueAsNumber;
+  void perform(() => change('start', {tabId: source.id, count, toTotal,
     id: id(), append, visible: $('visible').checked}));
 }
 $('batch').addEventListener('submit', event => { event.preventDefault(); startBatch(false); });
 $('append').addEventListener('click', () => startBatch(true));
+$('count').addEventListener('input', topUp);
+$('top-up').addEventListener('click', () => startBatch(true, true));
+$('resume').addEventListener('click', () => perform(() => change('resume', {id: id()})));
+$('discard').addEventListener('click', () => confirmDiscard(true));
+$('cancel-discard').addEventListener('click', () => confirmDiscard(false));
+$('confirm-discard').addEventListener('click', () => perform(async () => {
+  confirmDiscard(false);
+  await change('discardBatch', {id: id()});
+}));
 $('retry').addEventListener('click', () => perform(() => change('retry', {id: id()})));
 $('retry-characteristics').addEventListener('click', () => perform(() =>
   change('retry', {id: id(), targetField: 'characteristics'})));

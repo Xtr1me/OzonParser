@@ -588,6 +588,10 @@ function extractOzonPage({action, sku, limit = Infinity, target = 'description'}
 
   const gate = access();
   if (gate) return {gate};
+  if (action === 'product') {
+    const status = performance.getEntriesByType('navigation')[0]?.responseStatus;
+    if (status >= 500 && status < 600) return {serverError: status};
+  }
   if (action === 'readySearch') return {ready: searchAnchors().length > 0 || emptyResults()};
   if (action === 'readyProduct') return {ready: !!document.querySelector('[data-widget="webProductHeading"],h1,[role=heading][aria-level="1"]') || schemaProducts().length > 0};
   if (action === 'search') return {items: searchData(), empty: emptyResults()};
@@ -596,6 +600,17 @@ function extractOzonPage({action, sku, limit = Infinity, target = 'description'}
     searchAnchors().at(-1)?.scrollIntoView({block: 'end', behavior: 'instant'});
     window.scrollBy(0, Math.floor(window.innerHeight * 0.8));
     return {position: [location.href, window.scrollY, document.documentElement.scrollHeight]};
+  }
+  if (action === 'loadMore') {
+    const next = pagination();
+    const button = next?.node;
+    const label = inline(button?.getAttribute('aria-label') || read(button));
+    if (button && !next.url && !button.closest('form, [role=dialog], a[href]') &&
+        /^(?:показать (?:ещ[её]|больше)(?: товаров)?|загрузить (?:ещ[её]|больше))$/i.test(label)) {
+      button.click();
+      return {opened: true};
+    }
+    return {opened: false};
   }
   if (action === 'pagination') {
     const next = pagination();

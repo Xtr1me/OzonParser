@@ -11,6 +11,9 @@ let initialized = false;
 class Restricted extends Error {}
 class PageFailure extends Error {}
 class HiddenWindow extends PageFailure {}
+class ChangedTab extends PageFailure {}
+class DifferentProduct extends PageFailure {}
+class Unavailable extends PageFailure {}
 
 async function context(tabId) {
   const tab = await webext.tabs.get(tabId);
@@ -30,9 +33,11 @@ async function read(tabId, parameters) {
     },
     args: [parameters],
   });
+  if (result?.error) throw new PageFailure('Не удалось прочитать загружаемую страницу Ozon.');
   const data = result?.result;
   if (!data) throw new PageFailure('Вкладка Ozon изменилась.');
   if (data.gate) throw new Restricted('Ozon: ' + data.gate + '.');
+  if (data.serverError) throw new PageFailure('Временная ошибка Ozon (HTTP ' + data.serverError + ').');
   return data;
 }
 
@@ -56,24 +61,31 @@ async function updateJob(job, values = {}) {
   await webext.storage.session.set({job});
 }
 
-async function waitForProductTab(tabId, job) {
+async function waitForProductTab(tabId, job, previousDocument) {
   const deadline = Date.now() + 22000;
+  let changedSince;
   while (!job.stop && Date.now() < deadline) {
     const tab = await webext.tabs.get(tabId);
     if (!tab.pendingUrl && tab.url && tab.url !== 'about:blank') {
       const page = ozonPage(tab.url);
       if (page?.kind === 'restricted') throw new Restricted('Ozon открыл страницу входа или проверки.');
-      if (tab.status === 'complete') {
-        if (page?.kind !== 'product') throw new PageFailure('Ozon перенаправил с карточки.');
-        return page;
-      }
+      // Firefox may report the previous, already complete page after tabs.update.
+      // Check the actual document as well as the URL in the tab strip.
       if (page?.kind === 'product' && page.sku === job.workSku) {
+        changedSince = null;
         const [ready] = await webext.scripting.executeScript({target: {tabId},
-          func: () => document.readyState !== 'loading'}).catch(() => []);
-        if (ready?.result) return page;
+          func: () => document.readyState !== 'loading' && {url: location.href, started: performance.timeOrigin},
+        }).catch(() => []);
+        if (ready?.result && ready.result.started !== previousDocument &&
+            onWorkPage(ready.result, job.workSku)) return page;
+      } else if (tab.status === 'complete') {
+        changedSince ??= Date.now();
+        if (Date.now() - changedSince >= 2000) {
+          await checkWorkTab(tabId, job.workSku);
+        }
       }
     }
-    await pause(350);
+    await pause(300);
   }
   if (!job.stop) throw new PageFailure('Вкладка товара загружается слишком долго.');
   return null;
@@ -91,15 +103,25 @@ async function loadDetails(tabId, sku, job = null) {
   let deadline = Date.now() + (properties ? 14000 : detailed ? 19000 : 4000);
   const latest = {characteristics: Object.create(null)};
   let hiddenSince;
+  let mismatchSince;
   let lastScroll = 0;
   let opened = false;
   let retriedAnchor = false;
   let attempts = 0;
   while (!job?.stop) {
     const {pageVisible, wrongSku, characteristics, ...data} = await read(tabId, {action: 'product', sku});
-    if (wrongSku || (data.sku && data.sku !== sku)) throw new PageFailure('Ozon открыл карточку с другим артикулом.');
+    if (wrongSku || (data.sku && data.sku !== sku)) {
+      mismatchSince ??= Date.now();
+      if (Date.now() - mismatchSince >= 2000) throw new PageFailure('Ozon открыл карточку с другим артикулом.');
+      await pause(300);
+      continue;
+    }
+    mismatchSince = null;
     if (/^(?:404(?:\s|$)|(?:этот\s+)?товар\s+не\s+найден|страница\s+не\s+найдена)/i.test(data.title ?? '')) {
-      throw new PageFailure('Карточка недоступна на Ozon.');
+      throw new Unavailable('Карточка недоступна на Ozon.');
+    }
+    if (/^(?:50[0234](?:\s|$)|bad gateway|service unavailable|gateway timeout|сервис временно недоступен|временная ошибка сервера)/i.test(data.title ?? '')) {
+      throw new PageFailure('Временная ошибка загрузки карточки Ozon.');
     }
     for (const [name, value] of Object.entries(characteristics || {})) {
       if (name.trim() && library.hasDetail(value)) latest.characteristics[name] = value;
@@ -170,11 +192,12 @@ async function loadDetails(tabId, sku, job = null) {
   return latest;
 }
 
-async function fullProduct(tabId, item, job) {
-  const page = await waitForProductTab(tabId, job);
+async function fullProduct(tabId, item, job, previousDocument) {
+  const page = await waitForProductTab(tabId, job, previousDocument);
   if (!page) return null;
-  if (page.sku !== item.sku) throw new PageFailure('Ozon открыл другой артикул.');
-  await context(tabId);
+  const current = await context(tabId);
+  if (current?.kind === 'restricted') throw new Restricted('Ozon открыл страницу входа или проверки.');
+  if (current?.sku !== item.sku) await checkWorkTab(tabId, item.sku);
   const latest = await loadDetails(tabId, item.sku, job);
   if (!latest) return null;
   const time = new Date().toISOString();
@@ -200,6 +223,7 @@ async function discover(job, source, requested, items, skipped) {
   const start = new URL(source.url);
   const deadline = Date.now() + 90000;
   let previousPosition;
+  let triedAt = -1;
   for (let misses = 0; !job.stop && selected.length < requested && Date.now() < deadline && misses < 4;) {
     const active = await webext.tabs.get(source.id);
     const here = ozonPage(active.url)?.kind === 'search' ? new URL(active.url) : null;
@@ -207,16 +231,25 @@ async function discover(job, source, requested, items, skipped) {
         here.searchParams.get('text') !== start.searchParams.get('text')) {
       throw new PageFailure('Вкладка выдачи изменилась.');
     }
-    await updateJob(job, {discovering: true, target: selected.length});
+    await updateJob(job, {discovering: true, target: selected.length,
+      step: 'В выдаче найдено ' + selected.length + ' из ' + requested + ' новых товаров…'});
+    // Some lists pause at 48 and require an explicit load-more button.
+    // Only click the listing control once per plateau. Never follow unrelated links.
+    if (misses >= 2 && triedAt !== selected.length) {
+      triedAt = selected.length;
+      const {opened} = await read(source.id, {action: 'loadMore'});
+      if (opened) misses = 0;
+    }
     const {position} = await read(source.id, {action: 'scrollSearch'});
-    await pause(900);
+    await pause(1000);
+    if (job.stop) break;
     const size = selected.length;
     scan((await read(source.id, {action: 'search'})).items);
     const key = position?.slice(1).join(':');
     misses = selected.length === size && previousPosition === key ? misses + 1 : 0;
     previousPosition = key;
   }
-  await updateJob(job, {discovering: false, target: selected.length});
+  await updateJob(job, {discovering: false, target: selected.length, step: ''});
   return selected;
 }
 
@@ -259,6 +292,47 @@ async function closeWorkTab(id, sku) {
   } catch { /* The user already closed this tab. */ }
 }
 
+// Never overwrite or close a tab after it changes to a different product.
+// A variant redirect must not abort the remaining items. Gates still pause the queue.
+async function checkWorkTab(tabId, sku) {
+  const tab = await webext.tabs.get(tabId).catch(() => null);
+  if (!tab) throw new ChangedTab('Рабочая вкладка закрыта.');
+  if (onWorkPage(tab, sku)) return;
+  const page = ozonPage(tab.pendingUrl || tab.url);
+  if (page?.kind === 'restricted') throw new Restricted('Ozon открыл страницу входа или проверки.');
+  if (page?.kind !== 'product') throw new ChangedTab('Рабочая вкладка изменилась.');
+  await context(tabId);
+  await read(tabId, {action: 'readyProduct'});
+  throw new DifferentProduct('Вместо ' + sku + ' открыт артикул ' + page.sku + '.');
+}
+
+async function fetchCard(tabId, item, job) {
+  let previousDocument;
+  for (let attempt = 0; !job.stop; attempt++) {
+    try {
+      await webext.tabs.update(tabId, {url: item.url});
+      return await fullProduct(tabId, item, job, previousDocument);
+    } catch (error) {
+      if (job.stop) return null;
+      if (error instanceof Restricted || error instanceof HiddenWindow ||
+          error instanceof ChangedTab || error instanceof DifferentProduct ||
+          error instanceof Unavailable || error instanceof CollectionError) throw error;
+      await checkWorkTab(tabId, item.sku);
+      if (attempt) throw error;
+      await setStep(job, 'Повторяю загрузку товара ' + item.sku + '…');
+      await pause(1500);
+      if (job.stop) return null;
+      await checkWorkTab(tabId, item.sku);
+      // A retry has the same URL as the old (possibly 5xx) document. Firefox
+      // can report that document as complete until the new navigation commits.
+      const [old] = await webext.scripting.executeScript({target: {tabId},
+        func: () => performance.timeOrigin}).catch(() => []);
+      previousDocument = old?.result;
+    }
+  }
+  return null;
+}
+
 async function collect(job, list, source, skipped) {
   let tabId;
   let status = 'done';
@@ -267,62 +341,81 @@ async function collect(job, list, source, skipped) {
     if (source) {
       const requested = job.target;
       list = await discover(job, source, requested, list, skipped);
+      if (list.length && !job.stop) await library.setBatch(job.collectionId, list, job.visible);
       if (!list.length) note = 'Новых товаров не найдено. Попробуйте другую выдачу.';
       else if (list.length < requested) note = 'Доступно новых товаров — ' + list.length + ' из ' + requested + '.';
     }
     for (const item of list) {
       if (job.stop) break;
-      if (tabId == null) {
-        tabId = await openWorkTab(job);
-      } else {
-        const previous = await webext.tabs.get(tabId).catch(() => null);
-        if (!previous || !onWorkPage(previous, job.workSku)) {
-          throw new PageFailure('Рабочая вкладка закрыта или изменилась. Собранные товары сохранены.');
+      if (tabId != null) {
+        try { await checkWorkTab(tabId, job.workSku); }
+        catch (error) {
+          if (!(error instanceof DifferentProduct)) throw error;
+          tabId = null;
         }
       }
+      if (tabId == null) tabId = await openWorkTab(job);
       if (job.stop) break;
-      await updateJob(job, {tabId, workSku: item.sku, step: 'Загружаю карточку ' + (job.attempted + 1) + ' из ' + list.length + '…'});
+      const position = job.offset + job.attempted + 1;
+      await updateJob(job, {tabId, workSku: item.sku,
+        step: 'Загружаю карточку ' + position + ' из ' + job.target + ' · ' + item.sku + '…'});
       let row;
       let problem;
       try {
-        await webext.tabs.update(tabId, {url: item.url});
-        row = await fullProduct(tabId, item, job);
+        try {
+          row = await fetchCard(tabId, item, job);
+        } catch (error) {
+          if (!(error instanceof DifferentProduct) || job.stop) throw error;
+          tabId = await openWorkTab(job);
+          await updateJob(job, {tabId, step: 'Проверяю исходный артикул ' + item.sku + ' в новой вкладке…'});
+          row = await fetchCard(tabId, {...item, url: 'https://www.ozon.ru/product/' + item.sku + '/'}, job);
+        }
         if (!row) break;
       } catch (error) {
         if (job.stop) break;
-        if (error instanceof HiddenWindow) throw error;
-        try { await webext.tabs.get(tabId); }
-        catch { throw new PageFailure('Рабочая вкладка закрыта. Собранные товары сохранены.'); }
+        if (error instanceof HiddenWindow || error instanceof ChangedTab || error instanceof CollectionError) throw error;
+        if (error instanceof DifferentProduct) tabId = null;
         problem = error;
         row = {...item, status: 'error', error: reason(error)};
       }
       // Do not turn a saved product into a failed row on a retry.
       if (problem && job.kind === 'single') throw problem;
       const found = hasTarget(row, job.targetField);
-      if (job.kind !== 'retry' || (!problem && found)) {
-        const change = await library.merge(job.collectionId, [row], {fillOnly: job.kind === 'retry'});
+      if (job.kind !== 'retry' || !problem) {
+        const change = await library.merge(job.collectionId, [row], {
+          fillOnly: job.kind === 'retry',
+          finishError: job.kind === 'batch' && !(problem instanceof Restricted),
+        });
         if (job.kind === 'single') note = mergeNote(change, row);
       }
       await updateJob(job, {attempted: job.attempted + 1, errors: job.errors + Number(!!problem),
         found: job.found + Number(found)});
       if (problem instanceof Restricted) throw problem;
     }
-    if (job.stop) {
-      status = 'stopped';
-      note = 'Сбор остановлен. Уже добавленные товары сохранены.';
-    } else if (job.kind !== 'single' && job.found < job.attempted) {
+    if (!job.stop && job.kind !== 'single' && job.found < job.attempted) {
       const label = job.targetField === 'characteristics' ? 'Без характеристик — ' : 'Без состава — ';
       note = [note, label + (job.attempted - job.found) +
         '. Можно повторить поиск только для пропусков.'].filter(Boolean).join(' ');
     }
   } catch (error) {
     status = error instanceof Restricted ? 'blocked' : 'error';
-    note = reason(error);
+    note = (job.workSku ? 'Артикул ' + job.workSku + '. ' : '') + reason(error);
+    if (status === 'blocked') note += ' Проверьте доступ к Ozon. Затем продолжите сбор вручную.';
   } finally {
-    await closeWorkTab(tabId, job.workSku);
-    try { await updateJob(job, {status, note, step: '', tabId: null, discovering: false}); }
-    finally { running = null; }
+    // Leave a challenge open for the user. Do not retry or continue on a gate.
+    if (status !== 'blocked') await closeWorkTab(tabId, job.workSku);
   }
+  if (job.kind === 'retry' && status === 'done' && !job.errors && job.continueBatch) {
+    const batch = await library.getBatch(job.collectionId);
+    if (batch && !batch.paused && !job.stop) return resume(job.collectionId, batch);
+  }
+  if (job.stop) {
+    status = 'stopped';
+    note = 'Сбор остановлен. Уже добавленные товары сохранены.';
+    await library.pauseBatch(job.collectionId);
+  }
+  await updateJob(job, {status, note, step: '', tabId: null, discovering: false});
+  running = null;
 }
 
 // Only short-lived progress is kept in session. Completed rows reside in IndexedDB.
@@ -399,15 +492,20 @@ function manualItem(raw) {
 
 async function start(message, active) {
   const single = message.action === 'addItem';
-  const count = single ? 1 : Number(message.count);
-  if (!Number.isSafeInteger(count) || count < 1 || count > 100) throw new PageFailure('Введите число от 1 до 100.');
+  const limit = single ? 1 : Number(message.count);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new PageFailure('Введите число от 1 до 100.');
+  const count = !single && message.toTotal && message.append ? limit - (active?.count ?? 0) : limit;
+  if (count < 1) throw new PageFailure('В подборке уже достаточно товаров.');
   const source = single ? null : await webext.tabs.get(message.tabId);
   const items = single ? [manualItem(message.value)] : await capture(source.id, 'search');
   if (!items.length) throw new PageFailure('В выдаче нет карточек.');
   const append = single || message.append;
   const skipped = !single && append && active?.count
     ? (await library.rows(active.id)).map(row => row.sku) : [];
-  const keep = active && (append || !active.count);
+  if (!single && append && active?.pendingCount) {
+    throw new PageFailure('Сначала завершите начатый сбор в этой подборке.');
+  }
+  const keep = active && (append || (!active.count && !active.pendingCount));
   const query = source ? new URL(source.url).searchParams.get('text') : '';
   const collectionId = keep ? active.id : await library.create(query || '');
   return begin({kind: single ? 'single' : 'batch', collectionId, target: count,
@@ -421,17 +519,26 @@ async function retry(active, targetField = 'composition') {
     .map(({sku, url, price}) => ({sku, url, price}));
   if (!missing.length) return snapshot(targetField === 'characteristics'
     ? 'У всех товаров уже есть характеристики.' : 'У всех товаров уже есть состав.');
-  return begin({kind: 'retry', targetField, collectionId: active.id, target: missing.length, visible: true}, missing);
+  return begin({kind: 'retry', targetField, collectionId: active.id, target: missing.length,
+    continueBatch: !!active.pendingCount && !active.paused, visible: true}, missing);
+}
+
+async function resume(collectionId, batch) {
+  if (!batch?.items.length) throw new PageFailure('В этой подборке нет незавершённого сбора.');
+  if (batch.paused) await library.pauseBatch(collectionId, false);
+  return begin({kind: 'batch', collectionId, target: batch.total,
+    offset: batch.total - batch.items.length, visible: batch.visible}, batch.items);
 }
 
 async function begin(options, items, source = null, skipped = []) {
   const job = {
-    ...options, status: 'running', attempted: 0, found: 0, errors: 0, note: '', step: '',
+    offset: 0, ...options, status: 'running', attempted: 0, found: 0, errors: 0, note: '', step: '',
     tabId: null, windowId: source?.windowId,
     discovering: !!source, stop: false,
   };
-  await updateJob(job);
   running = job;
+  try { await updateJob(job); }
+  catch (error) { running = null; throw error; }
   void collect(job, items, source, skipped).catch(error => {
     running = null;
     lastJob = {...job, status: 'error', note: reason(error)};
@@ -485,6 +592,12 @@ async function handle(message) {
       return start(message, active);
     case 'retry':
       return retry(active, message.targetField);
+    case 'resume':
+      return resume(activeId, await library.getBatch(activeId));
+    case 'discardBatch':
+      await library.setBatch(activeId, null);
+      await clearProgress();
+      return snapshot('Очередь очищена. Товары в подборке сохранены.');
     default:
       throw new PageFailure('Неизвестная команда.');
   }
