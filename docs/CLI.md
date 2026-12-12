@@ -2,7 +2,7 @@
 
 # Codex и командная строка
 
-Для запуска из исходников на Windows нужны Python 3.12 с Python Launcher и Google Chrome. Скачайте [исходный код версии 0.3.2](https://github.com/Xtr1me/OzonParser/archive/refs/tags/v0.3.2.zip), распакуйте ZIP и запустите `Setup.cmd`. Откройте PowerShell в папке проекта. Двойной щелчок по `ozon.cmd` запускает интерфейс Windows.
+Для запуска из исходников на Windows нужны Python 3.12 с Python Launcher и Google Chrome. Скачайте [исходный код версии 0.4.0](https://github.com/Xtr1me/OzonParser/archive/refs/tags/v0.4.0.zip), распакуйте ZIP и запустите `Setup.cmd`. Откройте PowerShell в папке проекта. Двойной щелчок по `ozon.cmd` запускает интерфейс Windows.
 
 ## Первые команды
 
@@ -54,7 +54,7 @@ $url = 'https://www.ozon.ru/search/?text=маска+для+волос&from_globa
 
 ## Сборка и проверки
 
-Закройте приложение перед пересборкой. `Build.cmd` создаёт `OzonParser.exe` в папке проекта. Основные тесты используют локальные примеры и установленный Chrome. Для проверки расширения один раз установите Chromium в папку проекта.
+Закройте приложение перед пересборкой. `Build.cmd` создаёт в папке проекта `OzonParser.exe` и `OzonParserExcel.exe`. Для помощника предусмотрены отдельные настройки сборки в `tools/excel_hooks`. Они исключают неиспользуемый браузерный драйвер. Основные тесты используют локальные примеры и установленный Chrome. Для проверки расширения один раз установите Chromium в папку проекта.
 
 ```powershell
 .\Build.cmd
@@ -66,6 +66,19 @@ $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $PWD '.private\pw-browsers'
 .\.venv\Scripts\python.exe -B -X utf8 -m tools.collections_check
 .\.venv\Scripts\python.exe -B -X utf8 -m tools.composition_check
 .\.venv\Scripts\python.exe -B -X utf8 -m tools.characteristics_check
+.\.venv\Scripts\python.exe -B -X utf8 -m tools.excel_check
+.\.venv\Scripts\python.exe -B -X utf8 -m tools.build_firefox
 ```
+
+### Firefox и локальная связь с Excel
+
+`tools.build_firefox` создаёт в `dist` неподписанный ZIP с общими файлами расширения и манифестом для Firefox. Для теста нужен установленный Firefox и [geckodriver](https://github.com/mozilla/geckodriver/releases). Команда принимает путь к драйверу через `--driver`. Укажите свой путь, если драйвер отсутствует в PATH. Два теста с флагом `--native` предполагают, что помощник уже подключён через `Connect-Excel.cmd`.
+
+```powershell
+.\.venv\Scripts\python.exe -B -X utf8 -m tools.firefox_check --driver .\.private\firefox-test\geckodriver.exe --native
+.\.venv\Scripts\python.exe -B -X utf8 -m tools.excel_check --native
+```
+
+Тест Firefox использует одноразовый профиль, временно загружает пакет, затем открывает меню с локальным тестовым сценарием. Учебная карточка на 127.0.0.1 доступна только в тестовой копии. В выпускаемый ZIP тестовые разрешения не включаются. Для двух тестов генератора XLSX нужен Node.js.
 
 Для отдельного эксперимента с Obscura поместите стандартную сборку в `tools\obscura\obscura.exe` и выполните `.\.venv\Scripts\python.exe -B -X utf8 tools\obscura_probe.py`. Параметр `--live` добавляет гостевую проверку поиска с учётом robots.txt. [Результаты и ограничения](../QA.md)

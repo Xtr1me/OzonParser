@@ -9,7 +9,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; width: 394px; max-height: 580px; overflow-y: auto; font: inherit; }
+body { margin: 0; width: 412px; max-height: 594px; overflow-y: auto; font: inherit; }
 .brand { display: flex; align-items: baseline; gap: 9px; padding: 11px 16px 8px; border-bottom: 1px solid #e0e6ee; }
 h1, h2, p { margin: 0; }
 h1 { font-size: 21px; font-weight: 720; line-height: 1.15; letter-spacing: -.5px; }
@@ -38,12 +38,20 @@ button.danger, #message[data-error="true"] { color: #9b2b30; }
 #error-stat { color: #9b2b30; }
 .retries { flex-wrap: wrap; gap: 0 6px; }
 .retries button { flex: 1 0 auto; padding: 5px; margin-bottom: 8px; font-size: 12px; }
-.exports { gap: 6px; flex-wrap: wrap; }
+.excel { flex-wrap: wrap; gap: 6px; }
+.excel button { flex: 1 0 auto; padding: 5px 7px; color: #10613d; border-color: #9cc9b3; }
+.excel button:hover:enabled { background: #eaf7ef; border-color: #5da77f; }
+#open-excel { background: #13734c; border-color: #13734c; color: white; }
+#open-excel:hover:enabled { background: #0c5d3b; }
+#excel-confirmation { margin-top: 6px; padding: 8px 10px; background: #fff6dc; color: #68460a; border-radius: 6px; }
+#excel-confirmation .row { margin-top: 6px; }
+.exports { margin-top: 4px; gap: 10px; flex-wrap: wrap; font-size: 12px; }
 #import-button { margin-left: auto; }
 #editor { padding-top: 7px; }
 #confirmation p { margin: 4px 0 7px; }
 .source { padding: 9px 12px; border: 1px solid #d5e0ed; border-radius: 9px; background: #f5f8fc; }
 #actions { margin-top: 6px; }
+#grant-site { margin-top: 7px; }
 #batch label { color: var(--muted); font-size: 12px; }
 .batch-row { margin-top: 3px; gap: 5px; flex-wrap: wrap; }
 #count { flex: 0 0 58px; width: 58px; padding-right: 1px; }
@@ -55,7 +63,7 @@ button.danger, #message[data-error="true"] { color: #9b2b30; }
 #start, #append { padding: 5px 7px; }
 .hint { color: var(--muted); font-size: 12px; margin-top: 5px; }
 #visible-hint { margin: 1px 0 0 21px; }
-#progress:has(#stop:not([hidden])) + .source .hint { display: none; }
+#progress:has(#stop:not([hidden])) + .source :is(.hint, #capture) { display: none; }
 #capture { margin: 5px 0 1px; }
 #manual { border-top: 1px solid #d8e1eb; margin-top: 7px; padding-top: 6px; }
 summary { color: #254c7e; cursor: pointer; font-weight: 600; }
@@ -64,10 +72,9 @@ summary { color: #254c7e; cursor: pointer; font-weight: 600; }
 #progress .heading { margin-bottom: 3px; }
 #summary { font-variant-numeric: tabular-nums; }
 #job-step, #job-note { margin-top: 4px; color: var(--muted); }
-#message { overflow-wrap: anywhere; }
 #meter { display: block; margin-top: 5px; width: 100%; height: 6px; accent-color: var(--blue); }
-#message { border-left: 2px solid #8aabde; padding-left: 8px; }
-#message[data-error="true"] { border-color: #c57070; }
+#message { margin-top: 5px; padding: 6px 9px; border-left: 3px solid #8aabde; background: #f3f7fd; overflow-wrap: anywhere; }
+#message[data-error="true"] { border-color: #c57070; background: #fff2ef; }
 @media (max-width: 380px) {
   #append { flex-grow: 1; }
 }

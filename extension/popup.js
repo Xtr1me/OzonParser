@@ -1,7 +1,10 @@
 'use strict';
 
+const api = globalThis.browser ?? chrome;
+const sitePermissions = {origins: ['https://www.ozon.ru/*', 'https://ozon.ru/*']};
 const $ = id => document.getElementById(id);
 let source;
+let siteGranted = false;
 let state = null;
 let legacyRows = null;
 let busy = false;
@@ -24,10 +27,24 @@ function csv(rows) {
     .map(values => values.map(cell).join(';')).join('\r\n') + '\r\n';
 }
 
-function download(results, filename) {
-  const toCSV = filename.endsWith('.csv');
-  const blob = new Blob([toCSV ? csv(results) : JSON.stringify(results, null, 2) + '\n'],
-    {type: (toCSV ? 'text/csv' : 'application/json') + ';charset=utf-8'});
+function exportName(count, ext) {
+  const name = (active()?.name || 'карточки').replace(/[^\p{L}\p{M}\p{N} _.-]/gu, '_').slice(0, 70);
+  const now = new Date();
+  const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+    .toISOString().slice(0, 19).replace('T', '_').replaceAll(':', '-');
+  return 'ozon-' + name + '_' + count + '_' + stamp + '.' + ext;
+}
+
+async function download(results, filename) {
+  let blob;
+  if (filename.endsWith('.xlsx')) {
+    try { blob = await globalThis.ozonWorkbook(results); }
+    catch { throw new UserError('Не удалось создать XLSX. Сохраните подборку в JSON или CSV.'); }
+  } else {
+    const toCSV = filename.endsWith('.csv');
+    blob = new Blob([toCSV ? csv(results) : JSON.stringify(results, null, 2) + '\n'],
+      {type: (toCSV ? 'text/csv' : 'application/json') + ';charset=utf-8'});
+  }
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -40,7 +57,7 @@ function download(results, filename) {
 
 async function ask(action, extra = {}) {
   let response;
-  try { response = await chrome.runtime.sendMessage({action, ...extra}); }
+  try { response = await api.runtime.sendMessage({action, ...extra}); }
   catch { throw new UserError('Связь с расширением прервалась. Закройте и снова откройте это окно.'); }
   if (!response?.ok) throw new UserError(response?.note || 'Расширение не смогло выполнить действие.');
   return response;
@@ -50,6 +67,7 @@ function message(text, isError = false) {
   $('message').hidden = !text;
   $('message').textContent = text;
   $('message').dataset.error = String(isError);
+  if (text) $('message').scrollIntoView({block: 'nearest'});
 }
 
 function showError(error) {
@@ -71,11 +89,23 @@ function closeEditor() {
   $('rename-form').hidden = false;
 }
 
+function confirmAppend(show) {
+  $('excel-confirmation').hidden = !show;
+  $('append-excel').setAttribute('aria-expanded', String(show));
+  if (show) {
+    closeEditor();
+    message('');
+    $('cancel-append-excel').focus();
+  }
+}
+
 function controls() {
   const count = active()?.count ?? legacyRows?.length ?? 0;
   const locked = !state || busy || isRunning() || legacyRows !== null;
-  for (const id of ['new', 'add-card', 'new-card', 'start', 'append', 'retry', 'retry-characteristics', 'add-item', 'item',
-                    'import-files', 'import-button', 'count', 'visible', 'name', 'confirm-remove']) $(id).disabled = locked;
+  for (const id of ['new', 'import-files', 'import-button', 'name', 'confirm-remove']) $(id).disabled = locked;
+  for (const id of ['add-card', 'new-card', 'start', 'append', 'retry', 'retry-characteristics',
+                    'add-item', 'item', 'count', 'visible']) $(id).disabled = locked || !siteGranted;
+  $('grant-site').disabled = busy || isRunning();
   $('collection').disabled = $('manage').disabled = locked || !active();
   $('rename-form').querySelectorAll('button').forEach(button => { button.disabled = locked; });
   $('capture').disabled = !source || busy || isRunning();
@@ -83,12 +113,17 @@ function controls() {
   $('add-card').textContent = count ? 'Добавить карточку' : 'Начать с этой карточки';
   $('append').hidden = !count;
   $('start').textContent = count ? 'Собрать в новую' : 'Собрать карточки';
-  $('save').disabled = $('csv').disabled = busy || !count;
+  $('save').disabled = $('csv').disabled = $('xlsx').disabled = busy || !count;
+  $('open-excel').disabled = $('append-excel').disabled = locked || !count;
+  $('append-excel').hidden = !active()?.excelRun;
   $('stop').disabled = busy;
 }
 
 function render(next) {
-  if (state?.activeId !== next.activeId || next.job?.status === 'running') closeEditor();
+  if (state?.activeId !== next.activeId || next.job?.status === 'running') {
+    closeEditor();
+    confirmAppend(false);
+  }
   state = next;
   const legacy = !Array.isArray(next.collections);
   legacyRows = legacy ? (next.job?.results || []) : null;
@@ -114,7 +149,7 @@ function render(next) {
   $('retry-characteristics').hidden = !selected || missingCharacteristics <= 0;
   $('retry-characteristics').textContent = 'Дособрать характеристики · ' + missingCharacteristics;
   $('batch-hint').textContent = count
-    ? '«Добавить ещё» пропустит артикулы, которые уже есть в выбранной подборке.'
+    ? '«Добавить ещё» пропускает повторы.'
     : 'Карточки из выдачи попадут в эту подборку.';
   const job = next.job;
   const visible = job && (legacy || isRunning() || job.collectionId === next.activeId);
@@ -166,6 +201,7 @@ async function refresh() {
 
 async function perform(operation) {
   if (busy) return;
+  confirmAppend(false);
   generation++;
   clearTimeout(pollTimer);
   busy = true;
@@ -191,6 +227,7 @@ $('collection').addEventListener('change', () => {
   void perform(() => change('select', {id: selected}));
 });
 $('manage').addEventListener('click', () => {
+  confirmAppend(false);
   if (!$('editor').hidden) { closeEditor(); return; }
   $('editor').hidden = false;
   $('manage').setAttribute('aria-expanded', 'true');
@@ -254,16 +291,34 @@ $('item-form').addEventListener('submit', event => {
 $('capture').addEventListener('click', () => perform(async () => {
   if (source.kind === 'product') message('Загружаю описание и ищу состав…');
   const {results} = await ask('capture', {tabId: source.id, kind: source.kind});
-  download(results, source.kind === 'search' ? 'ozon-выдача.json' : 'ozon-карточка.json');
+  await download(results, source.kind === 'search' ? 'ozon-выдача.json' : 'ozon-карточка.json');
   message('Записей в скачанном JSON — ' + results.length + '.');
 }));
 
-for (const [button, ext] of [['save', 'json'], ['csv', 'csv']]) {
+function openExcel(append) {
+  return perform(async () => {
+    message(append ? 'Дополняю книгу…' : 'Создаю книгу Excel…');
+    const result = await ask('excel', {id: id(), append});
+    const note = result.note || (result.opened ? 'Книга открыта в Excel.' : 'Книга сохранена.');
+    try { render(await ask('state')); }
+    catch { throw new UserError(note + ' Откройте меню заново, чтобы обновить данные подборки.'); }
+    message(note);
+  });
+}
+$('open-excel').addEventListener('click', () => openExcel(false));
+$('append-excel').addEventListener('click', () => confirmAppend($('excel-confirmation').hidden));
+$('confirm-append-excel').addEventListener('click', () => openExcel(true));
+$('cancel-append-excel').addEventListener('click', () => {
+  confirmAppend(false);
+  $('append-excel').focus();
+});
+
+for (const [button, ext] of [['xlsx', 'xlsx'], ['save', 'json'], ['csv', 'csv']]) {
   $(button).addEventListener('click', () => perform(async () => {
+    if (ext === 'xlsx') message('Готовлю файл XLSX…');
     const results = legacyRows ?? (await ask('export', {id: id()})).results;
     if (!results?.length) throw new UserError('В подборке пока нет товаров.');
-    const name = (active()?.name || 'карточки').replace(/[^\p{L}\p{M}\p{N} _.-]/gu, '_').slice(0, 70);
-    download(results, 'ozon-' + name + '.' + ext);
+    await download(results, exportName(results.length, ext));
     message('Записей в скачанном файле — ' + results.length + '.');
   }));
 }
@@ -295,8 +350,19 @@ $('import-files').addEventListener('change', () => {
 });
 
 async function identifyPage() {
+  source = null;
+  $('actions').hidden = true;
+  try { siteGranted = !api.permissions?.contains || await api.permissions.contains(sitePermissions); }
+  catch { siteGranted = false; }
+  $('grant-site').hidden = siteGranted;
+  $('manual').hidden = !siteGranted;
+  if (!siteGranted) {
+    $('page-note').textContent = 'Для сбора карточек нужен доступ к Ozon';
+    controls();
+    return;
+  }
   let tab;
-  try { [tab] = await chrome.tabs.query({active: true, currentWindow: true}); } catch {}
+  try { [tab] = await api.tabs.query({active: true, currentWindow: true}); } catch {}
   const kind = ozonPage(tab?.url)?.kind;
   if (kind === 'product' || kind === 'search') {
     source = {id: tab.id, kind};
@@ -313,7 +379,14 @@ async function identifyPage() {
   controls();
 }
 
-$('version').textContent = chrome.runtime.getManifest().version;
+$('grant-site').addEventListener('click', () => perform(async () => {
+  try { await api.permissions.request(sitePermissions); }
+  catch { throw new UserError('Разрешите расширению доступ к ozon.ru в настройках браузера.'); }
+  await identifyPage();
+  if (!siteGranted) throw new UserError('Доступ к Ozon не предоставлен. Можно работать с сохранёнными подборками.');
+}));
+
+$('version').textContent = api.runtime.getManifest().version;
 controls();
 void identifyPage();
 void refresh();

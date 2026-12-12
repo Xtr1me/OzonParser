@@ -89,9 +89,9 @@ const library = (() => {
       }
       if (error instanceof CollectionError) throw error;
       if (error?.name === 'QuotaExceededError') {
-        throw new CollectionError('В хранилище Chrome недостаточно места для подборок.');
+        throw new CollectionError('В хранилище браузера недостаточно места для подборок.');
       }
-      throw new CollectionError('Не удалось открыть или сохранить подборки в Chrome.');
+      throw new CollectionError('Не удалось открыть или сохранить подборки в браузере.');
     }
   }
 
@@ -270,8 +270,8 @@ const library = (() => {
       const settings = await getSettings(store('settings'));
       const records = orderCollections(await result(store('collections').getAll()));
       for (const record of records) await ensureCounts(store, record);
-      const collections = records.map(({id, name, count, compositions, characteristicsCount, errors}) =>
-        ({id, name, count, compositions, characteristicsCount, errors}));
+      const collections = records.map(({id, name, count, compositions, characteristicsCount, errors, excelRun}) =>
+        ({id, name, count, compositions, characteristicsCount, errors, excelRun}));
       return {activeId: settings.activeId, collections};
     });
   }
@@ -370,5 +370,15 @@ const library = (() => {
     });
   }
 
-  return {state, create, select, remove, rename, rows, merge, hasComposition, hasCharacteristics, hasDetail};
+  async function rememberWorkbook(id, run) {
+    checkId(id);
+    await transact(['collections'], 'readwrite', async store => {
+      const collections = store('collections');
+      const record = await findCollection(collections, id);
+      await result(collections.put({...record, excelRun: run}));
+    });
+  }
+
+  return {state, create, select, remove, rename, rows, merge, rememberWorkbook,
+    hasComposition, hasCharacteristics, hasDetail};
 })();

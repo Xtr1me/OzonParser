@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="324" height="66" viewBox="0 0 324 66" role="img" aria-labelledby="title">
-  <title id="title">Скачать для Windows · Программа x64 + расширение Chrome</title>
-  <rect x="1" y="1" width="322" height="64" rx="12" fill="#1660cf" stroke="#1659bd" stroke-width="1.5"/>
-  <g fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M31 19v18m-8-7 8 8 8-8M19 40v4q0 3 3 3h18q3 0 3-3v-4"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="66" viewBox="0 0 260 66" role="img" aria-labelledby="title">
+  <title id="title">Скачать для Windows · Помощник Excel + расширения</title>
+  <rect x="1" y="1" width="258" height="64" rx="12" fill="#17634e" stroke="#17634e" stroke-width="1.5"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M25 19v18m-8-7 8 8 8-8M13 40v4q0 3 3 3h18q3 0 3-3v-4"/>
   </g>
   <g font-family="Segoe UI, Arial, sans-serif" fill="#ffffff">
-    <text x="58" y="29" font-size="19" font-weight="700">Скачать для Windows</text>
-    <text x="58" y="49" font-size="13">Программа x64 + расширение Chrome</text>
+    <text x="49" y="29" font-size="17" font-weight="700">Скачать для Windows</text>
+    <text x="49" y="49" font-size="13">Excel + Chrome и Firefox</text>
   </g>
 </svg>

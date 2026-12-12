@@ -25,3 +25,5 @@ tools/obscura/
 dist/
 build/
 *.spec
+# Generated from extension/ and tools/build_firefox.py
+/firefox/

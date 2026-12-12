@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "OzonParser",
-  "version": "0.3.2",
-  "description": "Подборки товаров Ozon в Chrome. Добавляйте карточки по одной или из выдачи, объединяйте JSON и выгружайте CSV.",
+  "version": "0.4.0",
+  "description": "Товары Ozon в Excel, CSV и JSON. Собирайте цены, составы и характеристики, добавляйте отдельные карточки и заполняйте пропуски.",
   "permissions": [
     "scripting",
-    "storage"
+    "storage",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "https://www.ozon.ru/*",

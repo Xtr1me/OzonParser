@@ -1,14 +1,15 @@
 <p align="center">
-  <img src="docs/images/header.svg" width="100%" alt="OzonParser — товары из Ozon в Excel, CSV и JSON">
+  <img src="docs/images/header.svg" width="100%" alt="OzonParser — цены, составы и характеристики из Ozon">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.3.2/OzonParser-0.3.2-windows-x64.zip"><img src="docs/images/windows-zip.svg" width="324" alt="Скачать для Windows x64 вместе с расширением Chrome (ZIP)"></a>
-  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.3.2/OzonParser-extension-0.3.2.zip"><img src="docs/images/chrome-zip.svg" width="324" alt="Скачать только расширение Chrome (ZIP)"></a>
+  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.0/OzonParser-0.4.0-windows-x64.zip"><img src="docs/images/windows-zip.svg" width="260" alt="Скачать приложение Windows x64, помощник Excel и оба расширения"></a>
+  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.0/OzonParser-extension-0.4.0.zip"><img src="docs/images/chrome-zip.svg" width="260" alt="Скачать расширение Chrome"></a>
+  <a href="https://github.com/Xtr1me/OzonParser/releases/download/v0.4.0/OzonParser-firefox-0.4.0-unsigned.zip"><img src="docs/images/firefox-zip.svg" width="260" alt="Скачать неподписанное расширение Firefox для временной установки"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Xtr1me/OzonParser/releases/tag/v0.3.2">Версия 0.3.2</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Xtr1me/OzonParser/releases/tag/v0.4.0">Версия 0.4.0</a> &nbsp; · &nbsp;
   <a href="docs/GUIDE.md#update">Как обновить</a> &nbsp; · &nbsp;
   <a href="docs/GUIDE.md">Инструкция</a> &nbsp; · &nbsp;
   <a href="docs/CLI.md">Codex и командная строка</a>
@@ -16,43 +17,42 @@
 
 ## Быстрый старт
 
-**Для Excel скачайте архив Windows.** Расширение Chrome уже внутри. Для JSON и CSV достаточно второго архива. Python не нужен.
+**Для открытия в Excel одним нажатием скачайте Windows x64.** Внутри оба расширения и помощник. Для скачивания XLSX, JSON или CSV достаточно расширения вашего браузера.
 
-1. **Установите расширение.** Распакуйте ZIP в постоянную папку. В Chrome откройте `chrome://extensions/`, включите **Режим разработчика** и нажмите **Загрузить распакованное расширение**. Выберите папку `extension`.
-2. **Соберите 5 товаров.** Найдите товар на Ozon. На странице выдачи откройте OzonParser → введите **5** → **Собрать карточки**. Не сворачивайте рабочее окно до конца сбора.
-3. **Сохраните таблицу.** В расширении нажмите **Скачать JSON**. Запустите `OzonParser.exe` → **Открыть JSON…** → выберите свежий файл → **Открыть Excel**.
+1. **Распакуйте ZIP и подключите расширение.** В Chrome откройте `chrome://extensions/` → **Режим разработчика** → **Загрузить распакованное расширение** → папка `extension`. В Firefox откройте `about:debugging#/runtime/this-firefox` → **Загрузить временное дополнение** → `manifest.json` из версии Firefox. [Установка до перезапуска Firefox](docs/GUIDE.md#firefox)
+2. **Попробуйте на пяти товарах.** Откройте выдачу на Ozon. В меню OzonParser введите **5** → **Собрать карточки**. Оставьте рабочее окно на экране.
+3. **Получите таблицу.** Нажмите **Скачать XLSX**. Для запуска Microsoft Excel из браузера один раз выполните `Connect-Excel.cmd` из архива Windows. После этого нажимайте **Открыть в Excel**.
 
 <table>
   <tr>
-    <th width="50%">Выберите количество товаров</th>
-    <th width="50%">Проверьте, все ли данные на месте</th>
+    <th width="50%">Сбор из выдачи</th>
+    <th width="50%">Проверка и экспорт подборки</th>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/images/search.png" width="394" alt="В поле количества указано 5, активное окно включено. Кнопка «Собрать карточки»"></td>
-    <td valign="top"><img src="docs/images/details.png" width="394" alt="Пять составов, четыре карточки с характеристиками. Кнопка дособора для одного товара"></td>
+    <td valign="top"><img src="docs/images/search.png" width="400" alt="В поле количества указано 5, активное окно включено. Кнопка «Собрать карточки»"></td>
+    <td valign="top"><img src="docs/images/details.png" width="400" alt="Пять составов, четыре карточки с характеристиками. Кнопки «Дособрать характеристики», «Открыть в Excel» и «Скачать XLSX»"></td>
   </tr>
 </table>
 
-**Если есть пропуски**, нажмите **Дособрать составы** или **Дособрать характеристики**. Цифра на кнопке показывает, сколько карточек откроется повторно. Затем скачайте обновлённый JSON.
-
-<details>
-<summary><b>Где в программе открыть JSON и получить Excel</b></summary>
-
-Обе кнопки находятся внизу окна. Выберите несколько файлов с Ctrl или Shift, чтобы собрать одну таблицу. Сверьте время и количество товаров в поле «Выбранная подборка».
-
-<img src="docs/images/windows.png" width="543" alt="Окно Windows после импорта пяти товаров. Внизу видны кнопки «Открыть JSON…», «Добавить JSON…» и «Открыть Excel»">
-
-</details>
-
-## Что ещё можно сделать
+## Работа с подборкой
 
 | Задача | Действие |
 | --- | --- |
-| Начать с одного товара | В карточке нажмите **Начать с этой карточки**. |
-| Добавить товар к готовой подборке | Выберите подборку и нажмите **Добавить карточку**. Повторный артикул сохранит свою позицию. |
-| Собрать ещё из выдачи | Укажите количество и нажмите **Добавить ещё**. За один запуск можно выбрать до 100 новых товаров. |
-| Дополнить прежний Excel | Закройте книгу, выберите нужный импорт в программе и нажмите **Добавить JSON…**. [Как сохраняются версии](docs/GUIDE.md#excel) |
+| Начать с одного товара | Откройте товар → **Начать с этой карточки**. |
+| Добавить товары | Выберите подборку. В карточке нажмите **Добавить карточку**, в выдаче — **Добавить ещё**. За один проход можно собрать до 100 новых артикулов. |
+| Заполнить пропуски | Нажмите **Дособрать составы** или **Дособрать характеристики**. Цифра на кнопке показывает количество повторных открытий. |
+| Дополнить последнюю книгу | Закройте её в Excel → **Дополнить Excel** → **Дополнить книгу**. [Сохранение версий](docs/GUIDE.md#excel) |
+| Перенести подборку в другой браузер | **Скачать JSON** → в другом браузере **+ Новая** → **Импорт JSON…**. |
 
-Данные хранятся на компьютере. Цены зависят от региона и сессии. Пустое поле означает, что парсеру не удалось получить текст.
+<details>
+<summary><b>Как объединить несколько JSON в программе Windows</b></summary>
 
-[Решение проблем](docs/GUIDE.md#help) · [Проверки и ограничения](QA.md) · [Все выпуски](https://github.com/Xtr1me/OzonParser/releases)
+В `OzonParser.exe` нажмите **Открыть JSON…**. Выберите файлы с Ctrl или Shift и нажмите **Открыть Excel**. Для дополнения старой таблицы выберите нужный импорт по дате и времени, затем **Добавить JSON…**.
+
+<img src="docs/images/windows.png" width="543" alt="Окно Windows после импорта пяти товаров">
+
+</details>
+
+Цены зависят от региона и сессии. Пустое поле означает, что парсеру не удалось получить текст. Подборки хранятся на компьютере, отдельно для каждого профиля браузера.
+
+[Excel в один клик](docs/GUIDE.md#connect) · [Решение проблем](docs/GUIDE.md#help) · [Проверки](QA.md) · [Все выпуски](https://github.com/Xtr1me/OzonParser/releases)

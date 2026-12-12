@@ -1,6 +1,8 @@
 'use strict';
 
-importScripts('routes.js', 'collections.js');
+// Firefox lists these classic background scripts in its generated manifest.
+if (typeof importScripts === 'function') importScripts('routes.js', 'collections.js');
+const webext = globalThis.browser ?? globalThis.chrome;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 let running;
 let lastJob;
@@ -11,15 +13,15 @@ class PageFailure extends Error {}
 class HiddenWindow extends PageFailure {}
 
 async function context(tabId) {
-  const tab = await chrome.tabs.get(tabId);
+  const tab = await webext.tabs.get(tabId);
   const page = ozonPage(tab.url);
   if (!page || page.kind === 'restricted') return page;
-  await chrome.scripting.executeScript({target: {tabId}, files: ['extract.js']});
+  await webext.scripting.executeScript({target: {tabId}, files: ['extract.js']});
   return page;
 }
 
 async function read(tabId, parameters) {
-  const [result] = await chrome.scripting.executeScript({
+  const [result] = await webext.scripting.executeScript({
     target: {tabId},
     func: args => {
       const data = globalThis.extractOzonPage(args);
@@ -51,13 +53,13 @@ async function capture(tabId, expectedKind, count) {
 async function updateJob(job, values = {}) {
   Object.assign(job, values);
   lastJob = job;
-  await chrome.storage.session.set({job});
+  await webext.storage.session.set({job});
 }
 
 async function waitForProductTab(tabId, job) {
   const deadline = Date.now() + 22000;
   while (!job.stop && Date.now() < deadline) {
-    const tab = await chrome.tabs.get(tabId);
+    const tab = await webext.tabs.get(tabId);
     if (!tab.pendingUrl && tab.url && tab.url !== 'about:blank') {
       const page = ozonPage(tab.url);
       if (page?.kind === 'restricted') throw new Restricted('Ozon открыл страницу входа или проверки.');
@@ -66,7 +68,7 @@ async function waitForProductTab(tabId, job) {
         return page;
       }
       if (page?.kind === 'product' && page.sku === job.workSku) {
-        const [ready] = await chrome.scripting.executeScript({target: {tabId},
+        const [ready] = await webext.scripting.executeScript({target: {tabId},
           func: () => document.readyState !== 'loading'}).catch(() => []);
         if (ready?.result) return page;
       }
@@ -199,7 +201,7 @@ async function discover(job, source, requested, items, skipped) {
   const deadline = Date.now() + 90000;
   let previousPosition;
   for (let misses = 0; !job.stop && selected.length < requested && Date.now() < deadline && misses < 4;) {
-    const active = await chrome.tabs.get(source.id);
+    const active = await webext.tabs.get(source.id);
     const here = ozonPage(active.url)?.kind === 'search' ? new URL(active.url) : null;
     if (!here || here.pathname.replace(/\/$/, '') !== start.pathname.replace(/\/$/, '') ||
         here.searchParams.get('text') !== start.searchParams.get('text')) {
@@ -228,12 +230,12 @@ function reason(error) {
 
 async function openWorkTab(job) {
   if (!job.visible) {
-    const tab = await chrome.tabs.create({url: 'about:blank', active: false, windowId: job.windowId});
+    const tab = await webext.tabs.create({url: 'about:blank', active: false, windowId: job.windowId});
     return tab.id;
   }
-  const win = await chrome.windows.create({url: 'about:blank', type: 'normal', focused: true,
+  const win = await webext.windows.create({url: 'about:blank', type: 'normal', focused: true,
     width: 1140, height: 860});
-  const [tab] = await chrome.tabs.query({windowId: win.id, active: true});
+  const [tab] = await webext.tabs.query({windowId: win.id, active: true});
   if (!tab) throw new PageFailure('Не удалось открыть рабочее окно.');
   return tab.id;
 }
@@ -251,9 +253,9 @@ function hasTarget(row, targetField) {
 async function closeWorkTab(id, sku) {
   if (id == null) return;
   try {
-    const tab = await chrome.tabs.get(id);
+    const tab = await webext.tabs.get(id);
     // Leave the tab alone if the user has navigated away from our product.
-    if (onWorkPage(tab, sku) || (!sku && tab.url === 'about:blank')) await chrome.tabs.remove(id);
+    if (onWorkPage(tab, sku) || (!sku && tab.url === 'about:blank')) await webext.tabs.remove(id);
   } catch { /* The user already closed this tab. */ }
 }
 
@@ -273,7 +275,7 @@ async function collect(job, list, source, skipped) {
       if (tabId == null) {
         tabId = await openWorkTab(job);
       } else {
-        const previous = await chrome.tabs.get(tabId).catch(() => null);
+        const previous = await webext.tabs.get(tabId).catch(() => null);
         if (!previous || !onWorkPage(previous, job.workSku)) {
           throw new PageFailure('Рабочая вкладка закрыта или изменилась. Собранные товары сохранены.');
         }
@@ -283,13 +285,13 @@ async function collect(job, list, source, skipped) {
       let row;
       let problem;
       try {
-        await chrome.tabs.update(tabId, {url: item.url});
+        await webext.tabs.update(tabId, {url: item.url});
         row = await fullProduct(tabId, item, job);
         if (!row) break;
       } catch (error) {
         if (job.stop) break;
         if (error instanceof HiddenWindow) throw error;
-        try { await chrome.tabs.get(tabId); }
+        try { await webext.tabs.get(tabId); }
         catch { throw new PageFailure('Рабочая вкладка закрыта. Собранные товары сохранены.'); }
         problem = error;
         row = {...item, status: 'error', error: reason(error)};
@@ -326,11 +328,11 @@ async function collect(job, list, source, skipped) {
 // Only short-lived progress is kept in session. Completed rows reside in IndexedDB.
 async function restore() {
   if (initialized) return;
-  const {job} = await chrome.storage.session.get('job');
+  const {job} = await webext.storage.session.get('job');
   if (Array.isArray(job?.results)) {
     // Migrate a 0.2.0 job if the browser preserved its old session.
     if (job.results.length) await library.merge(null, job.results);
-    await chrome.storage.session.remove('job');
+    await webext.storage.session.remove('job');
   } else if (job?.status === 'running') {
     await closeWorkTab(job.tabId, job.workSku);
     await updateJob(job, {status: 'error', tabId: null, discovering: false,
@@ -348,8 +350,32 @@ async function snapshot(note = '') {
 }
 
 async function clearProgress() {
-  if (lastJob) await chrome.storage.session.remove('job');
+  if (lastJob) await webext.storage.session.remove('job');
   lastJob = null;
+}
+
+// Only send the selected collection. Arbitrary paths and commands are never forwarded.
+async function openExcel(active, append) {
+  if (!active?.count) throw new PageFailure('В подборке пока нет товаров.');
+  if (append && !active.excelRun) throw new PageFailure('Сначала нажмите «Открыть в Excel».');
+  const rows = await library.rows(active.id);
+  const request = {action: append ? 'append' : 'open', collectionId: active.id, rows};
+  if (append) request.run = active.excelRun;
+  if (new TextEncoder().encode(JSON.stringify(request)).length > 32 * 1024 * 1024) {
+    throw new PageFailure('Подборка больше 32 МБ. Используйте «Скачать XLSX».');
+  }
+  let reply;
+  try {
+    reply = await webext.runtime.sendNativeMessage('local.ozonparser.excel', request);
+  } catch {
+    throw new PageFailure('Нет связи с программой. В папке версии Windows запустите Connect-Excel.cmd. Без неё доступно «Скачать XLSX».');
+  }
+  if (!reply?.ok) throw new PageFailure(reply?.note || 'Не удалось создать таблицу. Используйте «Скачать XLSX».');
+  if (!/^\d{8}-\d{6}-import-[a-f0-9]{6}$/.test(reply.run) || (append && reply.run !== active.excelRun)) {
+    throw new PageFailure('Не удалось подтвердить номер созданной таблицы.');
+  }
+  await library.rememberWorkbook(active.id, reply.run);
+  return {note: reply.note, run: reply.run, opened: reply.opened, rows: reply.rows};
 }
 
 function mergeNote(change, card) {
@@ -375,7 +401,7 @@ async function start(message, active) {
   const single = message.action === 'addItem';
   const count = single ? 1 : Number(message.count);
   if (!Number.isSafeInteger(count) || count < 1 || count > 100) throw new PageFailure('Введите число от 1 до 100.');
-  const source = single ? null : await chrome.tabs.get(message.tabId);
+  const source = single ? null : await webext.tabs.get(message.tabId);
   const items = single ? [manualItem(message.value)] : await capture(source.id, 'search');
   if (!items.length) throw new PageFailure('В выдаче нет карточек.');
   const append = single || message.append;
@@ -430,6 +456,9 @@ async function handle(message) {
   }
   const active = collections.find(c => c.id === activeId);
   switch (action) {
+    case 'excel':
+      if (id !== activeId) throw new PageFailure('Выберите подборку ещё раз.');
+      return openExcel(active, message.append === true);
     case 'new':
       await library.create();
       break;
@@ -465,8 +494,12 @@ async function handle(message) {
 // Serialise short commands from simultaneous popups. Long jobs run independently
 // so the user can stop them and export completed rows at any time.
 let queue = Promise.resolve();
-chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (sender.id !== chrome.runtime.id || !message?.action) return false;
+webext.runtime.onMessage.addListener((message, sender, respond) => {
+  if (sender.id !== webext.runtime.id || !message?.action) return false;
+  if (message.action === 'excel' && sender.url !== webext.runtime.getURL('popup.html')) {
+    respond({ok: false, note: 'Откройте Excel из меню расширения.'});
+    return false;
+  }
   const result = queue.then(() => handle(message));
   queue = result.catch(() => {});
   result.then(value => respond({ok: true, ...value}), error => respond({ok: false, note: reason(error)}));

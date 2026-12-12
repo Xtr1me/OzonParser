@@ -6,6 +6,7 @@
   <title>OzonParser</title>
   <link rel="stylesheet" href="popup.css">
   <script src="routes.js" defer></script>
+  <script src="xlsx.js" defer></script>
   <script src="popup.js" defer></script>
 </head>
 <body>
@@ -38,11 +39,24 @@
         <button id="retry" class="tint" type="button" title="Открыть в отдельном окне только карточки без состава" hidden disabled>Дособрать составы</button>
         <button id="retry-characteristics" class="tint" type="button" title="Открыть в отдельном окне только карточки без характеристик" hidden disabled>Дособрать характеристики</button>
       </div>
+      <div class="row excel">
+        <button id="open-excel" type="button" title="Создать новую книгу и открыть её в Excel через помощник для Windows" disabled>Открыть в Excel</button>
+        <button id="append-excel" type="button" aria-controls="excel-confirmation" aria-expanded="false" title="Дополнить последнюю книгу этой подборки" hidden disabled>Дополнить Excel</button>
+        <button id="xlsx" type="button" title="Скачать книгу без помощника для Windows" disabled>Скачать XLSX</button>
+      </div>
+      <div id="excel-confirmation" role="group" aria-labelledby="excel-warning" hidden>
+        <p id="excel-warning">Сохраните копию и закройте книгу в Excel. При обновлении ручные правки могут потеряться.</p>
+        <div class="row">
+          <button id="confirm-append-excel" type="button" class="primary">Дополнить книгу</button>
+          <button id="cancel-append-excel" type="button">Отмена</button>
+        </div>
+      </div>
       <div class="row exports">
-        <button id="save" disabled>Скачать JSON</button><button id="csv" disabled>CSV для Excel</button>
+        <button id="save" class="link" disabled>Скачать JSON</button><button id="csv" class="link" disabled>Скачать CSV</button>
         <button id="import-button" class="link" disabled>Импорт JSON…</button>
         <input type="file" id="import-files" accept=".json,application/json" multiple hidden>
       </div>
+      <p id="message" role="status" hidden></p>
     </section>
 
     <section id="progress" aria-labelledby="progress-title" hidden>
@@ -55,6 +69,7 @@
 
     <section class="source" aria-labelledby="page-note">
       <h2 id="page-note">Проверяем вкладку…</h2>
+      <button id="grant-site" class="primary" type="button" hidden>Разрешить доступ к Ozon</button>
       <div id="actions" hidden>
         <form id="batch" hidden>
           <label for="count">Количество карточек</label>
@@ -80,7 +95,6 @@
       </details>
     </section>
 
-    <p id="message" role="status" hidden></p>
   </main>
 </body>
 </html>

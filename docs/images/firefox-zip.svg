@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="66" viewBox="0 0 260 66" role="img" aria-labelledby="title">
+  <title id="title">Скачать для Firefox · Временно · без подписи</title>
+  <rect x="1" y="1" width="258" height="64" rx="12" fill="#fff1e5" stroke="#f2c7af" stroke-width="1.5"/>
+  <g fill="none" stroke="#883930" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M25 19v18m-8-7 8 8 8-8M13 40v4q0 3 3 3h18q3 0 3-3v-4"/>
+  </g>
+  <g font-family="Segoe UI, Arial, sans-serif" fill="#883930">
+    <text x="49" y="29" font-size="17" font-weight="700">Скачать для Firefox</text>
+    <text x="49" y="49" font-size="13">Временно · без подписи</text>
+  </g>
+</svg>
