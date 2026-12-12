@@ -1,0 +1,27 @@
+# Local browser profiles, exported products and credentials
+.private/
+results/
+*.xlsx
+*.csv
+/*.json
+products*.json
+ozon-*.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+
+# Local dependencies, downloads and builds
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+tools/obscura/
+*.zip
+*.exe
+*.log
+dist/
+build/
+*.spec

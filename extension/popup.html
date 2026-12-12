@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OzonParser</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="routes.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <h1>OzonParser <small id="version"></small></h1>
+  <p id="page-note">Проверяем открытую вкладку…</p>
+  <div id="actions" hidden>
+    <form id="batch" hidden>
+      <label for="count">Количество карточек</label>
+      <div class="row">
+        <input id="count" type="number" min="1" max="100" step="1" value="50" required>
+        <button id="start" type="submit">Собрать карточки</button>
+      </div>
+    </form>
+    <button id="capture" type="button" class="secondary"></button>
+  </div>
+  <p id="message" role="status" hidden></p>
+  <section id="progress" aria-label="Сбор карточек" hidden>
+    <p id="summary" role="status"></p>
+    <progress id="meter" hidden></progress>
+    <div class="row controls">
+      <button id="csv" type="button">CSV для Excel</button>
+      <button id="save" type="button" class="secondary">JSON</button>
+      <button id="stop" type="button" class="secondary" hidden>Остановить</button>
+    </div>
+  </section>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "OzonParser",
+  "version": "0.2.0",
+  "description": "Сохранение выдачи и карточек Ozon в JSON и CSV. Сбор выполняется в вашем браузере.",
+  "permissions": [
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.ozon.ru/*",
+    "https://ozon.ru/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "OzonParser"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  }
+}
