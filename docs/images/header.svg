@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="156" viewBox="0 0 1000 156" role="img" aria-labelledby="title">
+  <title id="title">OzonParser · Товары из Ozon в Excel, CSV и JSON</title>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".2">
+      <stop stop-color="#10264a"/><stop offset="1" stop-color="#174caa"/>
+    </linearGradient>
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.25" fill="#b1d5ff" opacity=".22"/>
+    </pattern>
+  </defs>
+  <rect width="1000" height="156" rx="18" fill="url(#bg)"/>
+  <rect x="512" width="480" height="156" fill="url(#grid)"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="40" y="76" font-size="54" font-weight="700" letter-spacing="-2" fill="#fff">Ozon<tspan fill="#90dbff">Parser</tspan></text>
+    <text x="42" y="116" font-size="23" fill="#e1edff">Цены, составы и характеристики из Ozon</text>
+  </g>
+  <g transform="translate(573,29)">
+    <rect x="-7" y="12" rx="9" width="81" height="94" fill="#4888e8" transform="rotate(-12 33 60)"/>
+    <rect x="6" y="6" rx="9" width="81" height="94" fill="#96c6ff" transform="rotate(-6 46 53)"/>
+    <rect x="18" width="81" height="99" rx="10" fill="#fff"/>
+    <rect x="25" y="7" width="67" height="55" rx="6" fill="#e4edff"/>
+    <g transform="translate(46 14)">
+      <rect x="5" width="15" height="8" rx="2" fill="#252f69"/>
+      <path d="M5 8h15l5 8v22q0 4-4 4H4q-4 0-4-4V16Z" fill="#e85894"/>
+      <path d="M0 19h25v12H0z" fill="#ffb5d9"/>
+      <path d="M6 22h13v2H6zM9 26h7v2H9z" fill="#832160"/>
+    </g>
+    <path d="M29 73h56M29 85h34" stroke-linecap="round" stroke-width="6" stroke="#1b457c"/>
+  </g>
+  <path d="M700 78h54m-11-11 11 11-11 11" fill="none" stroke="#9bdcff" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
+  <g transform="translate(784,29)">
+    <rect width="154" height="99" rx="10" fill="#fff"/>
+    <path d="M0 10Q0 0 10 0H144Q154 0 154 10V25H0Z" fill="#66e5c4"/>
+    <path d="M42 25v74m62-74v74M0 49h154M0 74h154" fill="none" stroke="#d4e4ef" stroke-width="2"/>
+    <g stroke-linecap="round" fill="none" stroke-width="5">
+      <path d="M13 13h16m26 0h35m27 0h24" stroke="#146252"/>
+      <path d="M13 37h15m-15 25h15m-15 24h15M55 37h31M55 62h23M55 86h35m27-49h21m-21 25h21" stroke="#87a6cd"/>
+    </g>
+    <circle cx="151" cy="88" r="21" fill="#0c846c" stroke="#fff" stroke-width="4"/>
+    <path d="m142 88 6 6 12-13" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

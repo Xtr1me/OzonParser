@@ -62,6 +62,12 @@ class IssuesTests(unittest.TestCase):
 
 
 class SummaryTests(unittest.TestCase):
+    def test_blank_attributes_and_valid_negative_values(self) -> None:
+        rows = [{"characteristics": value} for value in [
+            {}, None, {"Тип": " "}, {"Объём": "—"}, {"Есть дозатор": "Нет"}, {"Вес": 100},
+        ]]
+        self.assertEqual(summary(rows)["filled"]["characteristics"], 2)
+
     def test_counts_fill_duplicate_skus_and_same_compositions(self) -> None:
         composition = "Aqua, Glycerin, Panthenol."
         rows = [

@@ -46,7 +46,8 @@ def product(n):
                "offers": {"price": 200+n, "priceCurrency": "RUB"}}
     return ('<!doctype html><meta charset="utf-8"><script type="application/ld+json">'
             + json.dumps(payload, ensure_ascii=False) + "</script>"
-            + f"<h1>Товар №{n}</h1><h3>Состав</h3><p>Aqua, Glycerin, Panthenol, Пример {n}</p>")
+            + f"<h1>Товар №{n}</h1><dl><dt>Тип</dt><dd>Маска</dd></dl>"
+            + f"<h3>Состав</h3><p>Aqua, Glycerin, Panthenol, Пример {n}</p>")
 
 
 def main():

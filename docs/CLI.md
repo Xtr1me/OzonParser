@@ -1,0 +1,71 @@
+[← Быстрый старт и скачивание](../README.md) · [Приложение Windows и расширение](GUIDE.md)
+
+# Codex и командная строка
+
+Для запуска из исходников на Windows нужны Python 3.12 с Python Launcher и Google Chrome. Скачайте [исходный код версии 0.3.2](https://github.com/Xtr1me/OzonParser/archive/refs/tags/v0.3.2.zip), распакуйте ZIP и запустите `Setup.cmd`. Откройте PowerShell в папке проекта. Двойной щелчок по `ozon.cmd` запускает интерфейс Windows.
+
+## Первые команды
+
+```powershell
+.\ozon.cmd doctor
+.\ozon.cmd demo
+.\ozon.cmd search "маска для волос" --limit 5 --preset cosmetics
+.\ozon.cmd search "стиральная машина" --preset general --limit 10 --mode profile
+.\ozon.cmd items 4299786396 169417226
+```
+
+| Параметр | Значения |
+| --- | --- |
+| `--preset` | `cosmetics` ищет в том числе состав и характеристики. `general` собирает подробности без отдельного ожидания состава. `quick` сохраняет выдачу без открытия товаров. |
+| `--mode` | `chrome` открывает временное окно, `headless` работает без окна, `profile` использует отдельный профиль, `extension` подключает Playwright Extension. |
+| `--limit` | Число товаров за запуск через приложение или CLI, от 1 до 500. В расширении OzonParser предел одного запуска составляет 100 новых артикулов. |
+
+Для настройки отдельного профиля выполните `.\ozon.cmd profile`. Чтобы взять уже открытую выдачу, установите [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm), выполните `.\ozon.cmd search --current --limit 50` и подтвердите выбор только нужной вкладки.
+
+## Объединение JSON и продолжение сбора
+
+```powershell
+.\ozon.cmd import "E:\папка\ozon-карточки.json" "E:\папка\карточка.json"
+.\ozon.cmd import "E:\папка\новые.json" --append "имя-папки-импорта"
+.\ozon.cmd resume "имя-запуска"
+```
+
+Подставьте свои пути. Для `--append` или `resume` используйте значение `run` нужного запуска. Закройте книгу Excel перед дополнением. [Как сохраняются предыдущие версии](GUIDE.md#excel)
+
+## Для агента
+
+В [навыке ozon-parser](../skills/ozon-parser/SKILL.md) укажите путь к папке проекта на своём компьютере. При передаче ссылок с параметрами запускайте Python напрямую и передавайте весь адрес одним строковым аргументом.
+
+```powershell
+$url = 'https://www.ozon.ru/search/?text=маска+для+волос&from_global=true'
+.\.venv\Scripts\python.exe -B -X utf8 run.py search $url --limit 5 --preset cosmetics
+```
+
+Прогресс идёт в stderr, краткий JSON-отчёт в stdout. Проверьте `status`, `rows`, `compositions`, `characteristics`, `warnings` и `with_errors`. Пути к файлам находятся в `files`. Чтобы сэкономить контекст, выбирайте из `products.json` только нужные поля и товары. При ограничении доступа остановите автоматический сбор.
+
+| Код выхода | Значение |
+| --- | --- |
+| 0 | Команда выполнена. Статус различает реальные данные, импорт и демонстрацию. |
+| 1 | Ошибка выполнения |
+| 2 | Неверные аргументы |
+| 3 | Неполная или пустая выборка |
+| 4 | Ограничение доступа |
+| 5 | Остановка |
+
+## Сборка и проверки
+
+Закройте приложение перед пересборкой. `Build.cmd` создаёт `OzonParser.exe` в папке проекта. Основные тесты используют локальные примеры и установленный Chrome. Для проверки расширения один раз установите Chromium в папку проекта.
+
+```powershell
+.\Build.cmd
+.\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -B -X utf8 -m tools.replay_check
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $PWD '.private\pw-browsers'
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe -B -X utf8 -m tools.extension_check
+.\.venv\Scripts\python.exe -B -X utf8 -m tools.collections_check
+.\.venv\Scripts\python.exe -B -X utf8 -m tools.composition_check
+.\.venv\Scripts\python.exe -B -X utf8 -m tools.characteristics_check
+```
+
+Для отдельного эксперимента с Obscura поместите стандартную сборку в `tools\obscura\obscura.exe` и выполните `.\.venv\Scripts\python.exe -B -X utf8 tools\obscura_probe.py`. Параметр `--live` добавляет гостевую проверку поиска с учётом robots.txt. [Результаты и ограничения](../QA.md)

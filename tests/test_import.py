@@ -57,6 +57,23 @@ class MultiImportTests(unittest.TestCase):
         self.assertEqual((same["added"],same["duplicates"],same["enriched"]),(0,2,0))
         self.assertEqual(path.stat().st_mtime_ns,version)
 
+    def test_adding_characteristics_does_not_change_existing_values(self):
+        source = self.jsonfile("первый", [{**self.card(1), "characteristics": {"Тип": "Крем"}},
+                                        {**self.card(2), "characteristics": {}}])
+        first = import_json(source, root=self.root)
+        self.assertEqual(first["characteristics"], 1)
+        extra = self.jsonfile("дособрано", [{"sku": "2", "characteristics": {"Тип": "Маска"},
+                                            "price": 555, "composition": "Другой текст"},
+                                           {"sku": "1", "characteristics": {"Тип": "Лосьон", "Вес": "50 г"}}])
+        after = import_json(extra, root=self.root, append=first["run"])
+        self.assertEqual((after["rows"], after["characteristics"], after["compositions"]), (2, 2, 2))
+        book = load_workbook(after["files"]["xlsx"])
+        self.assertEqual(book.active["I2"].value, "Тип — Крем\nВес — 50 г")
+        self.assertEqual(book.active["I3"].value, "Тип — Маска")
+        self.assertEqual(book.active["C3"].value, 102)
+        self.assertEqual(book.active["G3"].value, self.card(2)["composition"])
+        book.close()
+
     def test_retry_keeps_price_if_new_card_has_none(self):
         broken = self.jsonfile("ошибка", [{**self.card(99), "composition": None,
                                              "status": "error", "error": "Ошибка загрузки"}])

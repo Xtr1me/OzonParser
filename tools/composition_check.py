@@ -26,6 +26,7 @@ def card(sku):
     delay = 6600 if sku == SKUS[-1] else 350
     return f"""<!doctype html><meta charset="utf-8">
     <h1>Товар №{sku}</h1><div data-widget="webPrice">725 ₽</div>{button}
+    <dl><dt>Тип</dt><dd>Маска</dd></dl>
     <div style="height:2400px"></div>
     <section data-widget="webDescription" style="min-height:180px">Загрузка описания…</section>
     <div style="height:900px"></div>

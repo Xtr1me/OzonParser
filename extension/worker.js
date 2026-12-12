@@ -82,26 +82,31 @@ async function setStep(job, step) {
 }
 
 async function loadDetails(tabId, sku, job = null) {
-  // A title from JSON-LD often arrives many seconds before the ingredient widget.
+  // The title, ingredients and specifications can hydrate independently.
   const detailed = job?.visible ?? true;
-  let deadline = Date.now() + (detailed ? 19000 : 4000);
-  const latest = {characteristics: {}};
+  let properties = job?.targetField === 'characteristics';
+  const wantBoth = detailed && job?.kind !== 'retry';
+  let deadline = Date.now() + (properties ? 14000 : detailed ? 19000 : 4000);
+  const latest = {characteristics: Object.create(null)};
   let hiddenSince;
   let lastScroll = 0;
   let opened = false;
   let retriedAnchor = false;
   let attempts = 0;
-  while (!job?.stop && (hiddenSince || Date.now() < deadline)) {
+  while (!job?.stop) {
     const {pageVisible, wrongSku, characteristics, ...data} = await read(tabId, {action: 'product', sku});
     if (wrongSku || (data.sku && data.sku !== sku)) throw new PageFailure('Ozon открыл карточку с другим артикулом.');
     if (/^(?:404(?:\s|$)|(?:этот\s+)?товар\s+не\s+найден|страница\s+не\s+найдена)/i.test(data.title ?? '')) {
       throw new PageFailure('Карточка недоступна на Ozon.');
     }
-    Object.assign(latest.characteristics, characteristics);
+    for (const [name, value] of Object.entries(characteristics || {})) {
+      if (name.trim() && library.hasDetail(value)) latest.characteristics[name] = value;
+    }
+    const keepComposition = properties && library.hasComposition(latest.composition);
     for (const [field, value] of Object.entries(data)) {
+      if (keepComposition && (field === 'composition' || field === 'composition_source')) continue;
       if (value != null && value !== '') latest[field] = value;
     }
-    if (latest.title && library.hasComposition(latest.composition)) break;
     const now = Date.now();
     if (detailed && job && !pageVisible) {
       hiddenSince ??= now;
@@ -116,12 +121,22 @@ async function loadDetails(tabId, sku, job = null) {
       deadline += now - hiddenSince;
       hiddenSince = null;
     }
+    const hasProperties = library.hasCharacteristics(latest.characteristics);
+    if (latest.title && !properties && (library.hasComposition(latest.composition) || now >= deadline)) {
+      if (!wantBoth || hasProperties) break;
+      // Only cards with a missing block get an additional scroll and wait.
+      properties = true;
+      deadline = now + 5500;
+      lastScroll = attempts = 0;
+      opened = retriedAnchor = false;
+    }
+    if ((properties && latest.title && hasProperties) || now >= deadline) break;
     if (latest.title && detailed) {
-      await setStep(job, 'Ищу состав в описании и характеристиках…');
+      await setStep(job, properties ? 'Жду загрузки характеристик…' : 'Ищу состав в описании и характеристиках…');
       if (now - lastScroll >= 950) {
         lastScroll = now;
         if (!opened && attempts % 2 === 0) {
-          opened = (await read(tabId, {action: 'openDescription', sku})).opened;
+          opened = (await read(tabId, {action: properties ? 'openCharacteristics' : 'openDescription', sku})).opened;
           if (opened) {
             // Give the browser time for the site's own scrolling and lazy widgets.
             lastScroll += 900;
@@ -129,9 +144,9 @@ async function loadDetails(tabId, sku, job = null) {
             continue;
           }
         }
-        const viewport = await read(tabId, {action: 'scrollProduct', sku});
+        const viewport = await read(tabId, {action: 'scrollProduct', sku, target: properties ? 'characteristics' : 'description'});
         attempts++;
-        // Retry the description anchor once after the page has hydrated.
+        // Retry the section link once after the page has hydrated.
         if (!retriedAnchor && (viewport.bottom || attempts >= 7)) {
           retriedAnchor = true;
           opened = false;
@@ -228,6 +243,11 @@ function onWorkPage(tab, sku) {
   return page?.kind === 'product' && page.sku === sku;
 }
 
+function hasTarget(row, targetField) {
+  return targetField === 'characteristics' ? library.hasCharacteristics(row.characteristics)
+    : library.hasComposition(row.composition);
+}
+
 async function closeWorkTab(id, sku) {
   if (id == null) return;
   try {
@@ -274,12 +294,11 @@ async function collect(job, list, source, skipped) {
         problem = error;
         row = {...item, status: 'error', error: reason(error)};
       }
-      // Do not turn a saved product into a failed row on a composition retry.
+      // Do not turn a saved product into a failed row on a retry.
       if (problem && job.kind === 'single') throw problem;
-      const found = library.hasComposition(row.composition);
+      const found = hasTarget(row, job.targetField);
       if (job.kind !== 'retry' || (!problem && found)) {
-        if (job.kind === 'retry' && item.price != null) row.price = item.price;
-        const change = await library.merge(job.collectionId, [row]);
+        const change = await library.merge(job.collectionId, [row], {fillOnly: job.kind === 'retry'});
         if (job.kind === 'single') note = mergeNote(change, row);
       }
       await updateJob(job, {attempted: job.attempted + 1, errors: job.errors + Number(!!problem),
@@ -290,7 +309,8 @@ async function collect(job, list, source, skipped) {
       status = 'stopped';
       note = 'Сбор остановлен. Уже добавленные товары сохранены.';
     } else if (job.kind !== 'single' && job.found < job.attempted) {
-      note = [note, 'Без состава — ' + (job.attempted - job.found) +
+      const label = job.targetField === 'characteristics' ? 'Без характеристик — ' : 'Без состава — ';
+      note = [note, label + (job.attempted - job.found) +
         '. Можно повторить поиск только для пропусков.'].filter(Boolean).join(' ');
     }
   } catch (error) {
@@ -368,12 +388,14 @@ async function start(message, active) {
     visible: single || message.visible !== false}, items, source, skipped);
 }
 
-async function retry(active) {
-  if (!active) throw new PageFailure('Выберите подборку для повторного поиска составов.');
-  const missing = (await library.rows(active.id)).filter(row => !library.hasComposition(row.composition))
+async function retry(active, targetField = 'composition') {
+  if (!active) throw new PageFailure('Выберите подборку для повторного поиска.');
+  if (!['composition', 'characteristics'].includes(targetField)) throw new PageFailure('Неизвестное поле.');
+  const missing = (await library.rows(active.id)).filter(row => !hasTarget(row, targetField))
     .map(({sku, url, price}) => ({sku, url, price}));
-  if (!missing.length) return snapshot('У всех товаров уже есть состав.');
-  return begin({kind: 'retry', collectionId: active.id, target: missing.length, visible: true}, missing);
+  if (!missing.length) return snapshot(targetField === 'characteristics'
+    ? 'У всех товаров уже есть характеристики.' : 'У всех товаров уже есть состав.');
+  return begin({kind: 'retry', targetField, collectionId: active.id, target: missing.length, visible: true}, missing);
 }
 
 async function begin(options, items, source = null, skipped = []) {
@@ -433,7 +455,7 @@ async function handle(message) {
     case 'addItem':
       return start(message, active);
     case 'retry':
-      return retry(active);
+      return retry(active, message.targetField);
     default:
       throw new PageFailure('Неизвестная команда.');
   }

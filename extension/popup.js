@@ -74,7 +74,7 @@ function closeEditor() {
 function controls() {
   const count = active()?.count ?? legacyRows?.length ?? 0;
   const locked = !state || busy || isRunning() || legacyRows !== null;
-  for (const id of ['new', 'add-card', 'new-card', 'start', 'append', 'retry', 'add-item', 'item',
+  for (const id of ['new', 'add-card', 'new-card', 'start', 'append', 'retry', 'retry-characteristics', 'add-item', 'item',
                     'import-files', 'import-button', 'count', 'visible', 'name', 'confirm-remove']) $(id).disabled = locked;
   $('collection').disabled = $('manage').disabled = locked || !active();
   $('rename-form').querySelectorAll('button').forEach(button => { button.disabled = locked; });
@@ -100,11 +100,19 @@ function render(next) {
   select.value = next.activeId ?? '';
   const count = selected?.count ?? legacyRows?.length ?? 0;
   const compositions = selected?.compositions ?? legacyRows?.filter(row => row?.composition).length ?? 0;
-  $('totals').textContent = 'Товаров — ' + count + ' · С составом — ' + compositions
-    + (selected?.errors ? ' · С ошибками — ' + selected.errors : '');
+  const characteristics = selected?.characteristicsCount ?? (count ? null : 0);
+  $('total-count').textContent = count;
+  $('total-compositions').textContent = compositions;
+  $('characteristics-stat').hidden = characteristics === null;
+  $('total-characteristics').textContent = characteristics ?? '';
+  $('error-stat').hidden = !selected?.errors;
+  $('error-stat').textContent = selected?.errors ? 'С ошибками — ' + selected.errors : '';
   const missing = count - compositions;
   $('retry').hidden = !selected || missing <= 0;
   $('retry').textContent = 'Дособрать составы · ' + missing;
+  const missingCharacteristics = characteristics === null ? 0 : count - characteristics;
+  $('retry-characteristics').hidden = !selected || missingCharacteristics <= 0;
+  $('retry-characteristics').textContent = 'Дособрать характеристики · ' + missingCharacteristics;
   $('batch-hint').textContent = count
     ? '«Добавить ещё» пропустит артикулы, которые уже есть в выбранной подборке.'
     : 'Карточки из выдачи попадут в эту подборку.';
@@ -112,12 +120,15 @@ function render(next) {
   const visible = job && (legacy || isRunning() || job.collectionId === next.activeId);
   $('progress').hidden = !visible;
   if (visible) {
-    $('progress-title').textContent = job.kind === 'retry' ? 'Повторный поиск составов'
+    const retryCharacteristics = job.kind === 'retry' && job.targetField === 'characteristics';
+    $('progress-title').textContent = retryCharacteristics ? 'Поиск характеристик'
+      : job.kind === 'retry' ? 'Повторный поиск составов'
       : job.kind === 'single' ? 'Сбор карточки' : 'Сбор карточек';
     const attempted = job.attempted || 0;
     const target = job.target || 0;
     const processed = 'Обработано карточек — ' + attempted + (job.discovering ? '' : ' из ' + target) + '.';
-    const found = Number.isInteger(job.found) ? 'Составов найдено за проход — ' + job.found + '.' : '';
+    const foundLabel = retryCharacteristics ? 'Карточек с характеристиками за проход' : 'Составов найдено за проход';
+    const found = Number.isInteger(job.found) ? foundLabel + ' — ' + job.found + '.' : '';
     const text = [processed, found, job.errors ? 'С ошибками — ' + job.errors + '.' : ''].filter(Boolean).join(' ');
     if ($('summary').textContent !== text) $('summary').textContent = text;
     const step = isRunning() ? job.step || (job.discovering ? 'Ищу товары в выдаче…' : '') : '';
@@ -223,6 +234,8 @@ function startBatch(append) {
 $('batch').addEventListener('submit', event => { event.preventDefault(); startBatch(false); });
 $('append').addEventListener('click', () => startBatch(true));
 $('retry').addEventListener('click', () => perform(() => change('retry', {id: id()})));
+$('retry-characteristics').addEventListener('click', () => perform(() =>
+  change('retry', {id: id(), targetField: 'characteristics'})));
 $('visible').addEventListener('change', () => { $('visible-hint').hidden = !$('visible').checked; });
 $('stop').addEventListener('click', () => perform(async () => {
   if (legacyRows !== null) { await ask('stop'); await refresh(); }

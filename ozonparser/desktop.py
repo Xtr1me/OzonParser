@@ -369,8 +369,12 @@ class Launcher:
                 text = f"{value['message']} Товаров — {count}."
                 if count and value.get("preset") == "cosmetics":
                     text += f" Составы — {filled} из {count}."
-                    if filled < count:
-                        text += " В расширении OzonParser нажмите «Дособрать составы»."
+                if count and "characteristics" in value and value.get("preset") != "quick":
+                    text += f" Характеристики — {value['characteristics']} из {count}."
+                if count and value.get("preset") == "cosmetics" and filled < count:
+                    text += " В Chrome нажмите «Дособрать составы»."
+                elif count and value.get("preset") != "quick" and value.get("characteristics", count) < count:
+                    text += " В Chrome нажмите «Дособрать характеристики»."
                 self.status.set(text)
                 self.refresh_runs(value["run"])
             else:

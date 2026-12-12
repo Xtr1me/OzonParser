@@ -57,6 +57,109 @@ class ChromeTests(unittest.TestCase):
             row = browser.product(page, "https://www.ozon.ru/product/mask-123/", "123")
             self.assertEqual(row["composition"], "Aqua, Panthenol, Glycerin")
 
+    def test_grouped_characteristic_definitions_and_rows(self):
+        html = """<h1>Маска</h1>
+          <div data-widget="webDescription"><h3>Состав</h3><p>Aqua, Panthenol, Glycerin.</p>
+            <table><tr><th>Слоган</th><td>Мягкие волосы</td></tr></table></div>
+          <section id="section-characteristics"><h2>Характеристики</h2>
+            <dl>
+              <div><dt>Тип волос</dt></div><div><dd>Сухие</dd><dd>Повреждённые</dd></div>
+              <div><dt>Объём</dt><dd>300 мл</dd></div>
+              <div><dt>Чужое определение</dt></div><div data-sku="481"><dd>Скрыть</dd></div>
+            </dl>
+            <div role="table">
+              <div role="row"><span role="rowheader">Страна</span><span role="cell">Россия</span></div>
+              <div role="row" data-product-id="481"><span role="rowheader">Состав</span>
+                <span role="cell">Чужое значение</span></div>
+            </div>
+            <div data-characteristic-row><span data-characteristic-label>Эффект</span>
+              <span data-characteristic-value>Увлажнение</span></div>
+          </section>
+          <section data-widget="webReviews"><dl><dt>Отзыв</dt><dd>Пропустить</dd></dl></section>"""
+        with session("headless") as (page, _):
+            page.context.set_offline(True)
+            page.route("**/*", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=html))
+            page.goto("https://www.ozon.ru/product/mask-123/")
+            data = browser._product_data(page, "123")
+            self.assertEqual(data["characteristics"], {
+                "Тип волос": "Сухие, Повреждённые", "Объём": "300 мл",
+                "Страна": "Россия", "Эффект": "Увлажнение",
+            })
+            self.assertEqual(data["composition"], "Aqua, Panthenol, Glycerin.")
+
+    def test_characteristic_control_scrolls_before_opening(self):
+        html = """<h1>Маска</h1>
+          <a href="/product/other-481/#section-characteristics" onclick="window.wrongAction=true;return false">
+            Все характеристики</a>
+          <div data-widget="webAdvertising"><button onclick="window.wrongAction=true">
+            Все характеристики</button></div>
+          <div style="height:2200px"></div>
+          <div data-widget="webCharacteristics">
+            <button aria-controls="section-characteristics" aria-expanded="false" onclick="reveal(this)">
+              Все характеристики</button>
+            <section id="section-characteristics"></section>
+          </div>
+          <div style="height:1000px"></div>
+          <script>
+            window.wrongAction = false;
+            function reveal(button) {
+              const rect = button.getBoundingClientRect();
+              if (rect.top < 0 || rect.bottom > innerHeight) return;
+              button.setAttribute('aria-expanded', 'true');
+              setTimeout(() => {
+                document.querySelector('#section-characteristics').innerHTML =
+                  '<dl><dt>Тип волос</dt><dd>Сухие</dd></dl>';
+              }, 50);
+            }
+          </script>"""
+        with session("headless") as (page, _):
+            page.context.set_offline(True)
+            page.route("**/*", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=html))
+            page.goto("https://www.ozon.ru/product/mask-123/")
+            self.assertEqual(browser._product_data(page, "123")["characteristics"], {})
+            self.assertFalse(browser._read(page, "openCharacteristics", sku="481")["opened"])
+            self.assertTrue(browser._read(page, "openCharacteristics", sku="123")["opened"])
+            page.locator("#section-characteristics dd").wait_for()
+            self.assertFalse(page.evaluate("window.wrongAction"))
+            self.assertEqual(browser._product_data(page, "123")["characteristics"], {"Тип волос": "Сухие"})
+            self.assertFalse(browser._read(page, "openCharacteristics", sku="123")["opened"])
+
+    def test_product_scroll_targets_characteristics_section(self):
+        html = """<h1>Маска</h1><div id="section-description">Описание</div>
+          <div style="height:2500px"></div><section id="section-characteristics">Характеристики</section>
+          <div style="height:1000px"></div>"""
+        with session("headless") as (page, _):
+            page.context.set_offline(True)
+            page.route("**/*", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=html))
+            page.goto("https://www.ozon.ru/product/mask-123/")
+            default_scroll = browser._read(page, "scrollProduct", sku="123")
+            self.assertLess(default_scroll["position"], 1200)
+            details_scroll = browser._read(page, "scrollProduct", sku="123", target="characteristics")
+            self.assertEqual(set(details_scroll), {"position", "height", "bottom", "visible"})
+            self.assertGreater(details_scroll["position"], 2000)
+            self.assertEqual(browser._product_data(page, "123")["characteristics"], {})
+
+
+    def test_native_waits_for_details_even_with_an_existing_composition(self):
+        with session("headless") as (page, _):
+            page.context.set_offline(True)
+            html = """<h1>Маска</h1>
+                <section id="description"><h3>Состав</h3><p>Aqua, Panthenol, Glycerin</p></section>
+                <div style="height:2000px"></div>
+                <section id="section-characteristics"><h2>Характеристики</h2>
+                  <button onclick="this.disabled=true; loadData()">Все характеристики</button></section>
+                <script>
+                function loadData() {
+                  document.getElementById('description').remove();
+                  setTimeout(() => document.getElementById('section-characteristics').innerHTML =
+                    '<dl><dt>Тип волос</dt><dd>Сухие</dd></dl>', 1000);
+                }
+                </script>"""
+            page.route("**/*", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=html))
+            row = browser.product(page, "https://www.ozon.ru/product/mask-123/", "123")
+            self.assertEqual(row["composition"], "Aqua, Panthenol, Glycerin")
+            self.assertEqual(row["characteristics"], {"Тип волос": "Сухие"})
+
     def test_category_direct_and_search_redirect(self):
         destination = ("https://www.ozon.ru/category/uhod-za-volosami-6584/"
                        "?category_was_predicted=true&deny_category_prediction=true&from_global=true&text=mask")

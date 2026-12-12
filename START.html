@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+  <title>Начало работы с OzonParser</title>
+  <style>
+    * { box-sizing: border-box }
+    body { font: 16px/1.5 "Segoe UI", Arial, sans-serif; color: #172a46; background: #f3f6fb; margin: 0 }
+    main { max-width: 930px; margin: auto; padding: 24px }
+    h1 { margin: 0; line-height: 1 }
+    img { display: block; max-width: 100%; margin: auto }
+    header, article, footer { padding: 20px; border-radius: 16px; background: white; margin-top: 16px }
+    h2 { font-size: 19px; margin: 0 0 8px; color: #133f85 }
+    p { margin: 6px 0 0 }
+    code { background: #eaf3ff; border-radius: 5px; padding: 2px 6px; word-break: break-word }
+    .steps { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,328px),1fr)); gap: 0 16px }
+    article img { margin-top: 18px; border: 1px solid #d5e0ed; border-radius: 10px }
+    details { margin-top: 12px }
+    summary, a { cursor: pointer; color: #165bc6; font-weight: 600 }
+    @media (max-width: 550px) { main { padding: 10px } article, header, footer { padding: 14px } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1><img src="docs/images/header.svg" alt="Начало работы с OzonParser"></h1>
+    <header>
+      <h2>1. Подключите расширение к Chrome</h2>
+      <p>Распакуйте весь архив в постоянную папку. Введите <code>chrome://extensions/</code> в адресную строку Chrome. Включите <b>Режим разработчика</b>, нажмите <b>Загрузить распакованное расширение</b> и выберите папку <code>extension</code> из архива.</p>
+      <details>
+        <summary>У меня уже есть OzonParser</summary>
+        <p>Сохраните важные подборки в JSON. Скопируйте обновлённые файлы в прежнюю папку <code>extension</code>, на странице расширений нажмите ↻ у OzonParser и обновите вкладку Ozon. При обновлении программы закройте её и замените <code>OzonParser.exe</code>. Оставьте папки <code>results</code> и <code>.private</code> на месте.</p>
+      </details>
+    </header>
+    <div class="steps">
+      <article>
+        <h2>2. Соберите первые пять товаров</h2>
+        <p>Откройте выдачу на Ozon. В меню расширений выберите <b>OzonParser</b>, введите <b>5</b> и нажмите <b>Собрать карточки</b>. Не сворачивайте рабочее окно.</p>
+        <img src="docs/images/search.png" width="394" alt="Сбор пяти товаров из выдачи">
+      </article>
+      <article>
+        <h2>3. Проверьте результат</h2>
+        <p>Сверьте три счётчика. Кнопки дособора откроют только карточки с пропусками. Затем нажмите <b>Скачать JSON</b> для программы или <b>CSV для Excel</b>.</p>
+        <img src="docs/images/details.png" width="394" alt="В подборке пяти товаров один без характеристик">
+      </article>
+    </div>
+    <article>
+      <h2>4. Получите таблицу Excel</h2>
+      <p>Запустите <b>OzonParser.exe</b> из полного архива Windows. Нажмите <b>Открыть JSON…</b>, выберите одну или несколько свежих выгрузок, затем нажмите <b>Открыть Excel</b>.</p>
+      <p>Чтобы дополнить существующую таблицу, закройте её, выберите нужный импорт по дате и времени и нажмите <b>Добавить JSON…</b>. Если вы правили таблицу вручную, сначала сохраните отдельную копию.</p>
+      <details>
+        <summary>Показать кнопки в программе</summary>
+        <img src="docs/images/windows.png" width="543" alt="Окно приложения после импорта JSON">
+      </details>
+    </article>
+    <footer>Если скачали только расширение, для XLSX понадобится <a href="https://github.com/Xtr1me/OzonParser/releases/tag/v0.3.2">полный архив Windows</a>. <a href="https://github.com/Xtr1me/OzonParser/blob/v0.3.2/docs/GUIDE.md">Подробная инструкция</a></footer>
+  </main>
+</body>
+</html>

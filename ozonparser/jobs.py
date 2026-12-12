@@ -13,7 +13,7 @@ from playwright.sync_api import Error as BrowserError
 
 from . import browser
 from .output import export, publish_import, save_json
-from .quality import issues, summary
+from .quality import has_characteristics, has_detail, issues, summary
 from .session import ASSETS, ROOT, MODES, session, selected_search
 
 RESULTS = ROOT / "results"
@@ -78,6 +78,7 @@ def _report(folder, rows, status, message, **counts):
         "rows": len(rows),
         "prices": coverage["filled"]["price"],
         "compositions": coverage["filled"]["composition"],
+        "characteristics": coverage["filled"]["characteristics"],
         "descriptions": coverage["filled"]["description"],
         "warnings": sum(bool(item.get("issues")) for item in rows),
         "with_errors": sum(item["status"] == "error" for item in rows),
@@ -139,6 +140,14 @@ def _merge_item(previous, incoming):
     row = dict(previous)
     for key, value in incoming.items():
         if key in {"rank", "issues", "status", "error", "collected_at", "source_rank"}:
+            continue
+        if key == "characteristics":
+            old = row.get(key)
+            if not has_characteristics(old) and has_characteristics(value):
+                row[key] = value
+            elif isinstance(old, dict) and isinstance(value, dict):
+                additions = {k: v for k, v in value.items() if not has_detail(old.get(k)) and has_detail(v)}
+                row[key] = {**old, **additions}
             continue
         if row.get(key) in (None, "", [], {}) and value not in (None, "", [], {}):
             row[key] = value

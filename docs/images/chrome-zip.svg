@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="324" height="66" viewBox="0 0 324 66" role="img" aria-labelledby="title">
+  <title id="title">Скачать для Chrome · Только расширение</title>
+  <rect x="1" y="1" width="322" height="64" rx="12" fill="#eaf3ff" stroke="#aacdf9" stroke-width="1.5"/>
+  <g fill="none" stroke="#153f83" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M31 19v18m-8-7 8 8 8-8M19 40v4q0 3 3 3h18q3 0 3-3v-4"/>
+  </g>
+  <g font-family="Segoe UI, Arial, sans-serif" fill="#153f83">
+    <text x="58" y="29" font-size="19" font-weight="700">Скачать для Chrome</text>
+    <text x="58" y="49" font-size="13">Только расширение</text>
+  </g>
+</svg>

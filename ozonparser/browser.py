@@ -10,6 +10,7 @@ from urllib.parse import urlencode, urlsplit
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
+from .quality import has_detail
 from .session import ASSETS, selected_search
 
 
@@ -200,6 +201,8 @@ def _product_url(url: str, sku: str) -> str:
 def _product_data(page: Page, sku: str) -> dict:
     _check_path(page, "/product/")
     data = _read(page, "product", sku=sku)
+    data["characteristics"] = {k: v for k, v in data.get("characteristics", {}).items()
+                               if k.strip() and has_detail(v)}
     if data.get("wrongSku"):
         raise PageError(f"Ozon показал SKU {data['wrongSku']}, ожидался {sku}.")
     if _PRODUCT_MISSING.match(data.get("title") or ""):
@@ -214,33 +217,42 @@ def product(page: Page, url: str, sku: str, *, need_composition: bool = True,
     _navigate(page, url, "/product/")
     _wait_ready(page, "readyProduct")
     data = _product_data(page, sku)
-    def needs_details() -> bool:
-        if need_composition:
-            return not data.get("composition")
-        return not (data["description"] or data["characteristics"])
 
-    # Ozon can render the heading long before the description enters the viewport.
-    deadline = monotonic() + (19 if need_composition else 5)
-    next_scroll, attempts = 0.0, 0
-    opened = False
-    while needs_details() and monotonic() < deadline:
-        check()
-        if monotonic() >= next_scroll:
-            if not opened and attempts % 2 == 0:
-                opened = _read(page, "openDescription", sku=sku)["opened"]
-                if opened:
-                    next_scroll = monotonic() + 1.8
+    def wait_for(field, timeout):
+        properties = field == "characteristics"
+        action = "openCharacteristics" if properties else "openDescription"
+        target = "characteristics" if properties else "description"
+        deadline = monotonic() + timeout
+        next_scroll, attempts = 0.0, 0
+        opened = False
+        while not data.get(field) and monotonic() < deadline:
+            check()
             if monotonic() >= next_scroll:
-                _read(page, "scrollProduct", sku=sku)
-                attempts += 1
-                if attempts == 7:
-                    opened = False
-                next_scroll = monotonic() + 1
-        _pause(page, 450)
-        latest = _product_data(page, sku)
-        data["characteristics"].update(latest["characteristics"])
-        data.update({key: value for key, value in latest.items()
-                     if key != "characteristics" and value not in (None, "")})
+                if not opened and attempts % 2 == 0:
+                    opened = _read(page, action, sku=sku)["opened"]
+                    if opened:
+                        next_scroll = monotonic() + 1.8
+                if monotonic() >= next_scroll:
+                    _read(page, "scrollProduct", sku=sku, target=target)
+                    attempts += 1
+                    if attempts == 7:
+                        opened = False
+                    next_scroll = monotonic() + 1
+            _pause(page, 450)
+            latest = _product_data(page, sku)
+            data["characteristics"].update(latest["characteristics"])
+            if properties and data.get("composition"):
+                latest.pop("composition", None)
+                latest.pop("composition_source", None)
+            data.update({key: value for key, value in latest.items()
+                         if key != "characteristics" and value not in (None, "")})
+
+    # The two widgets can appear in either order. Never discard an earlier field on scroll.
+    if need_composition:
+        wait_for("composition", 19)
+    elif not data.get("characteristics"):
+        wait_for("description", 5)
+    wait_for("characteristics", 5.5)
     if not data["title"]:
         raise PageError(f"В карточке Ozon отсутствует название товара SKU {sku}.")
     data["url"] = data["url"] or url

@@ -1,4 +1,4 @@
-function extractOzonPage({action, sku, limit = Infinity}) {
+function extractOzonPage({action, sku, limit = Infinity, target = 'description'}) {
   const productWidgets = '[data-widget*="characteristic" i], [data-widget*="description" i], [data-widget*="richContent" i]';
   const recommendation = /(recommend|recom|similar|related|cross.?sell|up.?sell|personal|recent|viewed|смотрели|рекоменд|похож|покупают вместе|вам могут понравиться)/i;
   const headings = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
@@ -196,6 +196,20 @@ function extractOzonPage({action, sku, limit = Infinity}) {
     }
     return products;
   };
+  const definitionValues = term => {
+    const direct = [];
+    for (let value = term.nextElementSibling; value?.matches('dd'); value = value.nextElementSibling) {
+      direct.push(value);
+    }
+    if (direct.length) return direct;
+    const list = term.closest('dl');
+    const group = term.parentElement;
+    const adjacent = group?.nextElementSibling;
+    if (!list || group === list || !adjacent || group.querySelectorAll('dt,dd').length !== 1 ||
+        adjacent.matches('dt') || adjacent.querySelector('dt')) return [];
+    const wrapped = adjacent.matches('dd') ? [adjacent] : [...adjacent.querySelectorAll('dd')];
+    return wrapped.filter(value => value.closest('dl') === list);
+  };
   const properties = schema => {
     const result = Object.create(null);
     const set = (key, value) => {
@@ -204,13 +218,23 @@ function extractOzonPage({action, sku, limit = Infinity}) {
       if (label && string && !result[label] && label.length < 150) result[label] = string;
     };
     for (const term of document.querySelectorAll('dt')) {
-      const value = term.nextElementSibling;
-      if (value?.matches('dd') && renderedDetails(term) && renderedDetails(value)) set(read(term), read(value));
+      if (!renderedDetails(term)) continue;
+      const values = definitionValues(term).filter(renderedDetails).map(read).filter(Boolean);
+      if (values.length) set(read(term), values);
     }
-    for (const row of document.querySelectorAll('table tr,[role=row]')) {
-      if (!renderedDetails(row) || !row.closest(productWidgets + ',#characteristics,#section-characteristics,[data-section="characteristics"]')) continue;
-      const cells = row.querySelectorAll(':scope > th,:scope > td,:scope > [role=cell],:scope > [role=rowheader]');
-      if (cells.length === 2) set(read(cells[0]), read(cells[1]));
+    const rowSelector = 'table tr,[role="row"],[data-characteristic-row],[data-testid*="characteristic-row" i]';
+    const cellSelector = ':scope > th,:scope > td,:scope > [role="cell"],:scope > [role="gridcell"],' +
+      ':scope > [role="rowheader"],:scope > [data-characteristic-label],:scope > [data-characteristic-value]';
+    for (const row of document.querySelectorAll(rowSelector)) {
+      if (!renderedDetails(row) || row.closest('thead')) continue;
+      const region = row.closest('section,article,[role="region"],[data-widget]');
+      const heading = region?.querySelector(':scope > h2,:scope > h3,:scope > [role="heading"]');
+      const caption = row.closest('table')?.caption;
+      if (!row.closest(characteristicsWidgets) && !characteristicsName.test(inline(read(heading) || read(caption)))) continue;
+      const cells = [...row.querySelectorAll(cellSelector)].filter(renderedDetails);
+      if (cells.length === 2 && !cells[1].matches('th,[role="rowheader"],[data-characteristic-label]')) {
+        set(read(cells[0]), read(cells[1]));
+      }
     }
     for (const item of [schema?.additionalProperty].flat()) {
       if (item?.name && ['string', 'number'].includes(typeof item.value)) set(item.name, item.value);
@@ -223,7 +247,11 @@ function extractOzonPage({action, sku, limit = Infinity}) {
     '#description, #section-description, [id^="section-description-"], [data-section="description"], [data-testid*="product-description" i]';
   const compositionWidgets = '[itemprop="ingredients"], [data-widget*="composition" i], #composition, [data-section="composition"]';
   const descriptionName = /^(?:описание(?: товара)?|о товаре|product description)$/iu;
-  const detailSku = sku ?? oid(location.href)?.sku;
+  const characteristicsName = /^(?:все\s+)?характеристики(?: товара)?\s*:?$/iu;
+  const characteristicsWidgets = '[data-widget*="characteristic" i], #characteristics, #section-characteristics, ' +
+    '[id^="section-characteristics-"], [data-section="characteristics"], [data-testid*="product-characteristics" i]';
+  const liveProduct = oid(location.href);
+  const detailSku = sku ?? liveProduct?.sku;
   const controls = 'a,button,[role="button"],[role="link"],[role="tab"]';
   const detailNodes = new WeakMap();
   const inProductDetails = node => {
@@ -244,22 +272,29 @@ function extractOzonPage({action, sku, limit = Infinity}) {
     return valid;
   };
   const renderedDetails = node => showing(node) && inProductDetails(node);
-  const descriptionLocations = () => [...document.querySelectorAll(detailWidgets + ',' + headings)].filter(node =>
+  const detailLocations = (widgets, name) => [...document.querySelectorAll(widgets + ',' + headings)].filter(node =>
     renderedDetails(node) && !node.matches(controls + ',meta') &&
-    (node.matches(detailWidgets) || descriptionName.test(inline(read(node)))));
-  const visitDescription = target => target.scrollIntoView({block: 'start', behavior: 'instant'});
+    (node.matches(widgets) || name.test(inline(read(node)))));
+  const descriptionLocations = () => detailLocations(detailWidgets, descriptionName);
+  const characteristicsLocations = () => detailLocations(characteristicsWidgets, characteristicsName)
+    .filter(node => !node.closest('[data-widget*="shortCharacteristic" i]'));
+  const visitDetail = (node, block = 'start') => node.scrollIntoView({block, behavior: 'instant'});
+  const validDetailControl = node => {
+    if (!renderedDetails(node) || node.matches(':disabled,[aria-disabled=true],[download],[target="_blank"]') ||
+        node.closest('[data-widget*="advert" i],[data-widget*="banner" i],[aria-label="Реклама" i]')) return false;
+    if (node.matches('button') && node.form && node.type === 'submit') return false;
+    const link = node.closest('a[href]');
+    if (!link) return true;
+    if (link.matches('[download],[target="_blank"]')) return false;
+    const url = new URL(link.href);
+    return url.origin === location.origin && url.pathname.replace(/\/$/, '') === location.pathname.replace(/\/$/, '') &&
+      url.search === location.search && link.getAttribute('href').includes('#');
+  };
   const openDescription = () => {
     const targets = descriptionLocations();
     const inDescription = node => !!node.closest(detailWidgets) || targets.some(target =>
       target.matches(headings) && target.parentElement?.contains(node) &&
       !target.parentElement.matches('body,main') && (target.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING));
-    const validControl = node => {
-      if (!renderedDetails(node) || node.matches(':disabled,[aria-disabled=true],[download],[target="_blank"]')) return false;
-      if (!node.matches('a[href]')) return true;
-      const url = new URL(node.href);
-      return url.origin === location.origin && url.pathname.replace(/\/$/, '') === location.pathname.replace(/\/$/, '') &&
-        url.search === location.search && node.getAttribute('href').includes('#');
-    };
     const mode = node => {
       const label = inline(node.getAttribute('aria-label') || read(node));
       const pointsToDescription = /^(?:section-)?description(?:-|$)/i.test(node.getAttribute('aria-controls') ?? '');
@@ -270,7 +305,7 @@ function extractOzonPage({action, sku, limit = Infinity}) {
           node.getAttribute('aria-expanded') !== 'true') return 'expand';
       return null;
     };
-    const available = [...document.querySelectorAll(controls)].filter(validControl);
+    const available = [...document.querySelectorAll(controls)].filter(validDetailControl);
     const clicked = available.find(node => mode(node) === 'expand') ?? available.find(node => mode(node) === 'jump');
     if (clicked) {
       clicked.click();
@@ -284,16 +319,48 @@ function extractOzonPage({action, sku, limit = Infinity}) {
     }
     const anchor = targets[0];
     if (!anchor || anchor.getBoundingClientRect().top < window.innerHeight * 0.75) return false;
-    visitDescription(anchor);
+    visitDetail(anchor);
+    return true;
+  };
+  const openCharacteristics = () => {
+    if (!liveProduct || liveProduct.sku !== detailSku) return false;
+    const matchingControl = node => {
+      if (!validDetailControl(node) || node.getAttribute('aria-expanded') === 'true' ||
+          node.getAttribute('aria-selected') === 'true') return false;
+      const label = inline(node.getAttribute('aria-label') || read(node));
+      const reference = node.getAttribute('aria-controls') ?? '';
+      const namedTarget = /^(?:section-)?characteristics(?:-|$)/i.test(reference);
+      return /^(?:(?:все |(?:посмотреть|смотреть|показать) (?:все )?)характеристики(?: товара)?|перейти (?:к|ко всем) характеристикам(?: товара)?)$/iu.test(label) ||
+        (characteristicsName.test(label) && (namedTarget || node.matches('[role="tab"]'))) ||
+        (node.closest(characteristicsWidgets) && /^(?:показать полностью|развернуть характеристики)$/iu.test(label));
+    };
+    const control = [...document.querySelectorAll(controls)].find(matchingControl) ??
+      [...document.querySelectorAll('details:not([open]) > summary')].find(node =>
+        validDetailControl(node) && characteristicsName.test(inline(read(node))));
+    if (control) {
+      const rect = control.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight) visitDetail(control, 'center');
+      control.click();
+      return true;
+    }
+    const anchor = characteristicsLocations()[0];
+    if (!anchor) return false;
+    const rect = anchor.getBoundingClientRect();
+    if (rect.bottom > 0 && rect.top < window.innerHeight * 0.75) return false;
+    visitDetail(anchor);
     return true;
   };
   const scrollProduct = () => {
     const viewport = window.innerHeight;
-    const locations = descriptionLocations().map(node => ({node, rect: node.getBoundingClientRect()}));
-    const atDescription = locations.some(({rect}) => rect.top < viewport && rect.bottom > 0);
-    const target = !atDescription && locations.find(({rect}) => rect.top >= viewport)?.node;
-    if (target) visitDescription(target);
-    else window.scrollBy({top: Math.max(100, Math.floor(viewport * 0.8)), behavior: 'instant'});
+    const characteristics = target === 'characteristics';
+    if (!characteristics || (liveProduct && liveProduct.sku === detailSku)) {
+      const locate = characteristics ? characteristicsLocations : descriptionLocations;
+      const locations = locate().map(node => ({node, rect: node.getBoundingClientRect()}));
+      const atTarget = locations.some(({rect}) => rect.top < viewport && rect.bottom > 0);
+      const next = !atTarget && locations.find(({rect}) => rect.top >= viewport)?.node;
+      if (next) visitDetail(next);
+      else window.scrollBy({top: Math.max(100, Math.floor(viewport * 0.8)), behavior: 'instant'});
+    }
     const height = document.scrollingElement?.scrollHeight ?? document.documentElement.scrollHeight;
     const position = window.scrollY;
     return {position, height, bottom: Math.ceil(position + viewport) >= height - 2, visible: document.visibilityState === 'visible'};
@@ -536,6 +603,7 @@ function extractOzonPage({action, sku, limit = Infinity}) {
     return {next: next && (next.url ?? true)};
   }
   if (action === 'openDescription') return {opened: openDescription()};
+  if (action === 'openCharacteristics') return {opened: openCharacteristics()};
   if (action === 'scrollProduct') return scrollProduct();
   return {};
 }

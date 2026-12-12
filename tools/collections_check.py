@@ -35,7 +35,8 @@ def fixture(route, visits):
     elif match := re.fullmatch(r"/product/(?:test-)?(\d+)/", path):
         sku = match[1]
         visits.append(sku)
-        html = f"<h1>Товар №{sku}</h1><h3>Состав</h3><p>Aqua, Glycerin, Пример {sku}</p>"
+        html = (f"<h1>Товар №{sku}</h1><dl><dt>Тип</dt><dd>Маска</dd></dl>"
+                f"<h3>Состав</h3><p>Aqua, Glycerin, Пример {sku}</p>")
     else:
         return route.abort()
     route.fulfill(content_type="text/html; charset=utf-8", body=html)

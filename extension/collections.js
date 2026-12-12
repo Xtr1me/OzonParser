@@ -139,7 +139,8 @@ const library = (() => {
       } while (await result(names.getKey(name)) !== undefined);
     }
     const id = crypto.randomUUID();
-    const record = {id, name, order: settings.nextOrder++, count: 0, compositions: 0, errors: 0};
+    const record = {id, name, order: settings.nextOrder++, count: 0, compositions: 0,
+      characteristicsCount: 0, errors: 0};
     await result(collections.add(record));
     await putSettings(store('settings'), {...settings, activeId: id});
     return record;
@@ -155,7 +156,13 @@ const library = (() => {
   };
   const hasComposition = value => present(value) &&
     (typeof value !== 'string' || !missingComposition.test(value.trim()));
-  const filled = (key, value) => key === 'composition' ? hasComposition(value) : present(value);
+  const hasDetail = value => present(value) &&
+    (typeof value !== 'string' || !/^(?:[-—]|нет данных(?: о составе)?|не указано|неизвестно|отсутствует|n\/?a|none|null)$/iu.test(value.trim()));
+  const hasCharacteristics = value => isRecord(value)
+    ? Object.entries(value).some(([key, text]) => key.trim() && hasDetail(text))
+    : (typeof value === 'string' || Array.isArray(value)) && hasDetail(value);
+  const filled = (key, value) => key === 'composition' ? hasComposition(value) :
+    key === 'characteristics' ? hasCharacteristics(value) : present(value);
   const failed = row => row.status === 'error' || Boolean(row.error);
 
   function cleanProductUrl(value) {
@@ -206,23 +213,25 @@ const library = (() => {
     });
   }
 
-  function enrich(previous, incoming) {
+  function enrich(previous, incoming, fillOnly) {
     const recovered = failed(previous) && !failed(incoming);
+    const replace = recovered && !fillOnly;
     const updated = Object.assign(Object.create(null), previous);
     let changed = recovered;
     for (const [key, value] of Object.entries(incoming)) {
       if (systemFields.has(key) || !filled(key, value)) continue;
+      if (key === 'composition_collected_at' && hasComposition(previous.composition) && !replace) continue;
       const old = own(updated, key);
       if (key === 'characteristics' && isRecord(old) && isRecord(value)) {
         const fields = Object.assign(Object.create(null), old);
-        const additions = Object.entries(value).filter(([name, text]) => present(text) &&
-          (recovered || !present(own(fields, name))) && text !== own(fields, name));
+        const additions = Object.entries(value).filter(([name, text]) => hasDetail(text) &&
+          (replace || !hasDetail(own(fields, name))) && text !== own(fields, name));
         if (additions.length) {
           for (const [name, text] of additions) fields[name] = text;
           updated[key] = fields;
           changed = true;
         }
-      } else if (recovered || !filled(key, old)) {
+      } else if (replace || !filled(key, old)) {
         updated[key] = value;
         changed = true;
       }
@@ -232,7 +241,9 @@ const library = (() => {
       updated.error = null;
       if (present(incoming.issues)) updated.issues = incoming.issues;
       else delete updated.issues;
-      if (present(incoming.collected_at)) updated.collected_at = incoming.collected_at;
+      if (present(incoming.collected_at) && (replace || !present(previous.collected_at))) {
+        updated.collected_at = incoming.collected_at;
+      }
     } else if (failed(previous) && failed(incoming) && !present(previous.error) && present(incoming.error)) {
       updated.error = incoming.error;
       changed = true;
@@ -246,12 +257,21 @@ const library = (() => {
     return changed ? updated : previous;
   }
 
+  // Populate the new counter once for pre-0.3.2 collections. Rows and ranks stay intact.
+  async function ensureCounts(store, collection) {
+    if (Number.isInteger(collection.characteristicsCount)) return;
+    const entries = await result(store('rows').getAll(rowsRange(collection.id)));
+    collection.characteristicsCount = entries.filter(({row}) => hasCharacteristics(row.characteristics)).length;
+    await result(store('collections').put(collection));
+  }
+
   async function state() {
-    return transact(collectionStores, 'readonly', async store => {
+    return transact(allStores, 'readwrite', async store => {
       const settings = await getSettings(store('settings'));
       const records = orderCollections(await result(store('collections').getAll()));
-      const collections = records.map(({id, name, count, compositions, errors}) =>
-        ({id, name, count, compositions, errors}));
+      for (const record of records) await ensureCounts(store, record);
+      const collections = records.map(({id, name, count, compositions, characteristicsCount, errors}) =>
+        ({id, name, count, compositions, characteristicsCount, errors}));
       return {activeId: settings.activeId, collections};
     });
   }
@@ -310,12 +330,13 @@ const library = (() => {
     });
   }
 
-  async function merge(id, source) {
+  async function merge(id, source, {fillOnly = false} = {}) {
     if (id !== null) checkId(id);
     const imported = inputRows(source);
     return transact(allStores, 'readwrite', async store => {
       const collections = store('collections');
       const collection = id === null ? await createCollection(store, '') : await findCollection(collections, id);
+      await ensureCounts(store, collection);
       const entries = store('rows');
       const bySku = entries.index('sku');
       let added = 0;
@@ -330,13 +351,16 @@ const library = (() => {
           }
           await result(entries.add({collectionId: collection.id, row}));
           collection.compositions += Number(hasComposition(row.composition));
+          collection.characteristicsCount += Number(hasCharacteristics(row.characteristics));
           collection.errors += Number(failed(row));
           added++;
         } else {
-          const row = enrich(previous, next);
+          const row = enrich(previous, next, fillOnly);
           if (row === previous) continue;
           await result(entries.put({collectionId: collection.id, row}));
           collection.compositions += Number(hasComposition(row.composition)) - Number(hasComposition(previous.composition));
+          collection.characteristicsCount += Number(hasCharacteristics(row.characteristics)) -
+            Number(hasCharacteristics(previous.characteristics));
           collection.errors += Number(failed(row)) - Number(failed(previous));
           enriched.add(row.sku);
         }
@@ -346,5 +370,5 @@ const library = (() => {
     });
   }
 
-  return {state, create, select, remove, rename, rows, merge, hasComposition};
+  return {state, create, select, remove, rename, rows, merge, hasComposition, hasCharacteristics, hasDetail};
 })();

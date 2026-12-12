@@ -44,7 +44,6 @@ _FILL_FIELDS = {
     "brand": ("brand",),
     "composition": ("composition",),
     "description": ("description",),
-    "characteristics": ("characteristics",),
 }
 _PRICE_NUMBER = re.compile(r"[+-]?\d[\d\s\u00a0\u202f.,]*")
 _COMPONENT_SEPARATOR = re.compile(r"[,;•·\n\r]")
@@ -75,6 +74,17 @@ def _first_text(row: Mapping[str, Any], keys: tuple[str, ...]) -> str:
         if text and text.casefold() not in _EMPTY_TEXT:
             return text
     return ""
+
+
+def has_detail(value: Any) -> bool:
+    # A named property can legitimately have the value "Нет".
+    return _is_present(value) or _clean_text(value).casefold() == "нет"
+
+
+def has_characteristics(value: Any) -> bool:
+    if isinstance(value, Mapping):
+        return any(_clean_text(key) and has_detail(item) for key, item in value.items())
+    return isinstance(value, (str, list)) and has_detail(value)
 
 
 def _positive_price(value: Any) -> bool:
@@ -183,6 +193,8 @@ def summary(rows: list[dict]) -> dict:
         )
         for field, keys in _FILL_FIELDS.items()
     }
+    filled["characteristics"] = sum(has_characteristics(row.get("characteristics"))
+                                     for row in rows if isinstance(row, Mapping))
 
     sku_counts: Counter[str] = Counter()
     composition_skus: dict[str, set[str]] = defaultdict(set)
