@@ -54,7 +54,7 @@ def main():
                 while job["status"]=="running" and monotonic()<deadline:
                     popup.wait_for_timeout(250)
                     job = send("state")["job"]
-                return job
+                return {**job, "results": send("export",id=job["collectionId"])["results"]}
             page.evaluate("""() => {
                 const list = document.querySelector('main');
                 const later = list.querySelectorAll('article')[1];
@@ -97,7 +97,7 @@ def main():
                 popup.locator("#capture").wait_for(state="visible",timeout=4000)
                 assert popup.locator("#count").is_visible() == (action == "search")
                 if action == "product":
-                    assert popup.locator("#capture").inner_text() == "Сохранить карточку"
+                    assert popup.locator("#capture").inner_text() == "Скачать карточку отдельно (JSON)"
             print("OK: popup controls on /search/, /category/ and /product/.")
 
 

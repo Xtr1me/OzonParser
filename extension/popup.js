@@ -2,8 +2,12 @@
 
 const $ = id => document.getElementById(id);
 let source;
-let currentJob;
+let state = null;
+let legacyRows = null;
 let busy = false;
+let generation = 0;
+let pollTimer;
+class UserError extends Error {}
 
 function csv(rows) {
   const columns = {rank: '№', title: 'Название', price: 'Цена, ₽', price_card: 'С картой, ₽',
@@ -35,109 +39,252 @@ function download(results, filename) {
 }
 
 async function ask(action, extra = {}) {
-  const response = await chrome.runtime.sendMessage({action, ...extra});
-  if (!response?.ok) throw new Error(response?.note ?? 'Не удалось прочитать вкладку Ozon.');
+  let response;
+  try { response = await chrome.runtime.sendMessage({action, ...extra}); }
+  catch { throw new UserError('Связь с расширением прервалась. Закройте и снова откройте это окно.'); }
+  if (!response?.ok) throw new UserError(response?.note || 'Расширение не смогло выполнить действие.');
   return response;
 }
 
-function message(text) {
+function message(text, isError = false) {
   $('message').hidden = !text;
   $('message').textContent = text;
+  $('message').dataset.error = String(isError);
 }
 
-function refreshButtons() {
-  $('capture').disabled = busy;
-  $('start').disabled = busy || currentJob?.status === 'running';
+function showError(error) {
+  message(error instanceof UserError ? error.message : 'Не удалось выполнить действие. Повторите попытку.', true);
 }
 
-function render(job) {
-  currentJob = job;
-  $('progress').hidden = !job;
-  refreshButtons();
-  if (!job) return;
-  const running = job.status === 'running';
-  const titles = [];
-  if (job.note) titles.push(job.note);
-  titles.push(running && job.discovering ? 'Подгружаю выдачу. Найдено ' + job.target + '.'
-    : 'Собрано ' + (job.results.length - job.errors) + ' из ' + job.target + '.');
-  if (job.errors) titles.push('Ошибок: ' + job.errors + '.');
-  const summary = titles.join(' ');
-  if ($('summary').textContent !== summary) $('summary').textContent = summary;
-  $('meter').hidden = !running;
-  $('meter').value = job.attempted;
-  $('meter').max = job.target;
-  $('stop').hidden = !running;
-  $('save').disabled = !job.results.length;
-  $('csv').disabled = !job.results.length;
+function active() {
+  return state?.collections?.find(c => c.id === state.activeId);
 }
 
-$('capture').addEventListener('click', async () => {
-  busy = true;
-  refreshButtons();
-  message('');
-  try {
-    const {results} = await ask('capture', {tabId: source.id, kind: source.kind});
-    download(results, source.kind === 'search' ? 'ozon-выдача.json' : 'ozon-карточка.json');
-    message('Записей в JSON: ' + results.length + '.');
-  } catch (error) {
-    message(error.message);
-  } finally {
-    busy = false;
-    refreshButtons();
+function isRunning() {
+  return state?.job?.status === 'running';
+}
+
+function closeEditor() {
+  $('editor').hidden = true;
+  $('manage').setAttribute('aria-expanded', 'false');
+  $('confirmation').hidden = true;
+  $('rename-form').hidden = false;
+}
+
+function controls() {
+  const count = active()?.count ?? legacyRows?.length ?? 0;
+  const locked = !state || busy || isRunning() || legacyRows !== null;
+  for (const id of ['new', 'add-card', 'new-card', 'start', 'append', 'add-item', 'item',
+                    'import-files', 'import-button', 'count', 'visible', 'name', 'confirm-remove']) $(id).disabled = locked;
+  $('collection').disabled = $('manage').disabled = locked || !active();
+  $('rename-form').querySelectorAll('button').forEach(button => { button.disabled = locked; });
+  $('capture').disabled = !source || busy || isRunning();
+  $('new-card').hidden = !count;
+  $('add-card').textContent = count ? 'Добавить карточку' : 'Начать с этой карточки';
+  $('append').hidden = !count;
+  $('start').textContent = count ? 'Собрать в новую' : 'Собрать карточки';
+  $('save').disabled = $('csv').disabled = busy || !count;
+  $('stop').disabled = busy;
+}
+
+function render(next) {
+  if (state?.activeId !== next.activeId || next.job?.status === 'running') closeEditor();
+  state = next;
+  const legacy = !Array.isArray(next.collections);
+  legacyRows = legacy ? (next.job?.results || []) : null;
+  const selected = active();
+  const select = $('collection');
+  const options = (next.collections || []).map(c => new Option(c.name + ' · ' + c.count, c.id));
+  if (!options.length) options.push(new Option(legacy ? 'Предыдущий сбор' : 'Первая подборка', ''));
+  select.replaceChildren(...options);
+  select.value = next.activeId ?? '';
+  const count = selected?.count ?? legacyRows?.length ?? 0;
+  const compositions = selected?.compositions ?? legacyRows?.filter(row => row?.composition).length ?? 0;
+  $('totals').textContent = 'Товаров — ' + count + ' · С составом — ' + compositions
+    + (selected?.errors ? ' · С ошибками — ' + selected.errors : '');
+  $('batch-hint').textContent = count
+    ? '«Добавить ещё» пропустит артикулы, которые уже есть в выбранной подборке.'
+    : 'Карточки из выдачи попадут в эту подборку.';
+  const job = next.job;
+  const visible = job && (legacy || isRunning() || job.collectionId === next.activeId);
+  $('progress').hidden = !visible;
+  if (visible) {
+    const attempted = job.attempted || 0;
+    const target = job.target || 0;
+    const detail = job.discovering ? 'Ищу товары в выдаче…'
+      : 'Обработано ' + attempted + ' из ' + target + '.';
+    const text = [job.note, detail, job.errors ? 'С ошибками — ' + job.errors + '.' : ''].filter(Boolean).join(' ');
+    if ($('summary').textContent !== text) $('summary').textContent = text;
+    $('meter').hidden = !isRunning();
+    $('meter').max = Math.max(1, target);
+    if (job.discovering || !target) $('meter').removeAttribute('value');
+    else $('meter').value = attempted;
   }
-});
+  $('stop').hidden = !isRunning();
+  if (legacy) message(legacyRows.length
+    ? 'Доступен предыдущий сбор. Сохраните JSON, затем обновите расширение.'
+    : 'Чтобы работать с подборками, обновите расширение и снова откройте окно.');
+  controls();
+}
 
-$('batch').addEventListener('submit', async event => {
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (!busy && isRunning()) pollTimer = setTimeout(refresh, 800);
+}
+
+async function refresh() {
+  const token = generation;
+  try {
+    const next = await ask('state');
+    if (token === generation) render(next);
+  } catch (error) {
+    if (token === generation) showError(error);
+  } finally { schedulePoll(); }
+}
+
+async function perform(operation) {
+  if (busy) return;
+  generation++;
+  clearTimeout(pollTimer);
+  busy = true;
+  controls();
+  message('');
+  try { await operation(); }
+  catch (error) { showError(error); }
+  finally { busy = false; controls(); schedulePoll(); }
+}
+
+async function change(action, extra, fallback) {
+  const next = await ask(action, extra);
+  render(next);
+  if (legacyRows === null) message(next.note || fallback || '');
+}
+
+function id() { return state?.activeId ?? null; }
+
+$('new').addEventListener('click', () => perform(() => change('new', {}, 'Создана пустая подборка.')));
+$('collection').addEventListener('change', () => {
+  const selected = $('collection').value;
+  $('collection').value = id() ?? '';
+  void perform(() => change('select', {id: selected}));
+});
+$('manage').addEventListener('click', () => {
+  if (!$('editor').hidden) { closeEditor(); return; }
+  $('editor').hidden = false;
+  $('manage').setAttribute('aria-expanded', 'true');
+  $('name').value = active()?.name || '';
+  $('name').focus();
+  $('name').select();
+});
+$('rename-form').addEventListener('submit', event => {
   event.preventDefault();
-  busy = true;
-  refreshButtons();
-  message('');
-  try {
-    const {job} = await ask('start', {tabId: source.id, count: $('count').valueAsNumber});
-    render(job);
-  } catch (error) {
-    message(error.message);
-  } finally {
-    busy = false;
-    refreshButtons();
-  }
+  void perform(async () => {
+    const name = $('name').value.trim();
+    if (!name) throw new UserError('Введите название подборки.');
+    await change('rename', {id: id(), name}, 'Название сохранено.');
+    closeEditor();
+  });
 });
+$('remove').addEventListener('click', () => {
+  $('confirmation').hidden = false;
+  $('rename-form').hidden = true;
+  $('cancel-remove').focus();
+});
+$('cancel-remove').addEventListener('click', () => {
+  $('confirmation').hidden = true;
+  $('rename-form').hidden = false;
+  $('name').focus();
+});
+$('confirm-remove').addEventListener('click', () => perform(() => change('remove', {id: id()}, 'Подборка удалена.')));
 
-$('stop').addEventListener('click', async () => {
-  try { await ask('stop'); }
-  catch (error) { message(error.message); }
-});
-$('save').addEventListener('click', () => {
-  if (currentJob?.results.length) download(currentJob.results, 'ozon-карточки.json');
-});
-$('csv').addEventListener('click', () => {
-  if (currentJob?.results.length) download(currentJob.results, 'ozon-карточки.csv');
-});
+for (const [button, fresh] of [['add-card', false], ['new-card', true]]) {
+  $(button).addEventListener('click', () => perform(() =>
+    change('addCard', {id: id(), tabId: source.id, fresh}, 'Карточка сохранена в подборке.')));
+}
 
-async function initialize() {
-  try {
-    const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
-    const kind = ozonPage(tab?.url)?.kind;
-    if (kind === 'search' || kind === 'product') {
-      source = {id: tab.id, kind};
-      $('actions').hidden = false;
-      $('batch').hidden = kind !== 'search';
-      $('page-note').textContent = kind === 'search'
-        ? 'Можно сохранить видимые товары или собрать карточки. Для сбора выдача прокрутится автоматически.'
-        : 'Сохраняются данные открытой карточки.';
-      $('capture').textContent = kind === 'search' ? 'Сохранить выдачу' : 'Сохранить карточку';
-    } else {
-      $('page-note').textContent = 'Откройте поиск, категорию или карточку товара на Ozon.';
+function startBatch(append) {
+  if (!$('count').reportValidity()) return;
+  void perform(() => change('start', {tabId: source.id, count: $('count').valueAsNumber,
+    id: id(), append, visible: $('visible').checked}));
+}
+$('batch').addEventListener('submit', event => { event.preventDefault(); startBatch(false); });
+$('append').addEventListener('click', () => startBatch(true));
+$('stop').addEventListener('click', () => perform(async () => {
+  if (legacyRows !== null) { await ask('stop'); await refresh(); }
+  else await change('stop', {}, 'Остановка запрошена.');
+}));
+
+$('item-form').addEventListener('submit', event => {
+  event.preventDefault();
+  void perform(async () => {
+    const value = $('item').value.trim();
+    if (!value) throw new UserError('Введите артикул или ссылку на товар Ozon.');
+    await change('addItem', {id: id(), value}, 'Запрос на добавление принят.');
+    $('item').value = '';
+  });
+});
+$('capture').addEventListener('click', () => perform(async () => {
+  const {results} = await ask('capture', {tabId: source.id, kind: source.kind});
+  download(results, source.kind === 'search' ? 'ozon-выдача.json' : 'ozon-карточка.json');
+  message('Записей в скачанном JSON — ' + results.length + '.');
+}));
+
+for (const [button, ext] of [['save', 'json'], ['csv', 'csv']]) {
+  $(button).addEventListener('click', () => perform(async () => {
+    const results = legacyRows ?? (await ask('export', {id: id()})).results;
+    if (!results?.length) throw new UserError('В подборке пока нет товаров.');
+    const name = (active()?.name || 'карточки').replace(/[^\p{L}\p{M}\p{N} _.-]/gu, '_').slice(0, 70);
+    download(results, 'ozon-' + name + '.' + ext);
+    message('Записей в скачанном файле — ' + results.length + '.');
+  }));
+}
+
+async function importRows(files) {
+  const rows = [];
+  for (const [index, file] of files.entries()) {
+    let data;
+    try { data = JSON.parse((await file.text()).replace(/^\uFEFF/, '')); }
+    catch { throw new UserError('Не удалось прочитать файл №' + (index + 1) + '. Нужен JSON в кодировке UTF-8.'); }
+    const items = Array.isArray(data) ? data : (data?.results ?? data?.products ?? data?.items ?? [data]);
+    if (!Array.isArray(items) || items.some(row => !row || Array.isArray(row) || typeof row !== 'object')) {
+      throw new UserError('В файле №' + (index + 1) + ' ожидаются карточка или список карточек.');
     }
-    const {job} = await ask('state');
-    render(job);
-    setInterval(async () => {
-      try { render((await ask('state')).job); } catch {}
-    }, 850);
-  } catch {
-    $('page-note').textContent = 'Не удалось проверить открытую вкладку.';
+    for (const item of items) rows.push(item);
   }
+  if (!rows.length) throw new UserError('В выбранных файлах нет карточек.');
+  return rows;
+}
+$('import-button').addEventListener('click', () => $('import-files').click());
+$('import-files').addEventListener('change', () => {
+  const files = Array.from($('import-files').files);
+  $('import-files').value = '';
+  if (!files.length) return;
+  void perform(async () => {
+    const rows = await importRows(files);
+    await change('import', {id: id(), rows}, 'Импорт завершён. Прочитано записей — ' + rows.length + '.');
+  });
+});
+
+async function identifyPage() {
+  let tab;
+  try { [tab] = await chrome.tabs.query({active: true, currentWindow: true}); } catch {}
+  const kind = ozonPage(tab?.url)?.kind;
+  if (kind === 'product' || kind === 'search') {
+    source = {id: tab.id, kind};
+    $('actions').hidden = false;
+    $('product').hidden = kind !== 'product';
+    $('batch').hidden = kind !== 'search';
+    $('page-note').textContent = kind === 'product' ? 'Открытая карточка' : 'Открытая выдача';
+    $('capture').textContent = kind === 'product' ? 'Скачать карточку отдельно (JSON)' : 'Скачать видимую выдачу (JSON)';
+    $('capture').title = 'Скачать JSON открытой страницы';
+  } else {
+    $('page-note').textContent = 'Откройте выдачу или карточку на Ozon';
+    $('manual').open = true;
+  }
+  controls();
 }
 
 $('version').textContent = chrome.runtime.getManifest().version;
-void initialize();
+controls();
+void identifyPage();
+void refresh();

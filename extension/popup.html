@@ -9,27 +9,64 @@
   <script src="popup.js" defer></script>
 </head>
 <body>
-  <h1>OzonParser <small id="version"></small></h1>
-  <p id="page-note">Проверяем открытую вкладку…</p>
-  <div id="actions" hidden>
-    <form id="batch" hidden>
-      <label for="count">Количество карточек</label>
-      <div class="row">
-        <input id="count" type="number" min="1" max="100" step="1" value="50" required>
-        <button id="start" type="submit">Собрать карточки</button>
+  <header class="brand"><h1>OzonParser</h1><small id="version"></small></header>
+  <main>
+    <section aria-labelledby="collection-title">
+      <div class="heading"><h2 id="collection-title"><label for="collection">Подборка</label></h2>
+        <button id="manage" class="link" aria-controls="editor" aria-expanded="false" disabled>Изменить</button>
       </div>
-    </form>
-    <button id="capture" type="button" class="secondary"></button>
-  </div>
-  <p id="message" role="status" hidden></p>
-  <section id="progress" aria-label="Сбор карточек" hidden>
-    <p id="summary" role="status"></p>
-    <progress id="meter" hidden></progress>
-    <div class="row controls">
-      <button id="csv" type="button">CSV для Excel</button>
-      <button id="save" type="button" class="secondary">JSON</button>
-      <button id="stop" type="button" class="secondary" hidden>Остановить</button>
-    </div>
-  </section>
+      <div class="row"><select id="collection" aria-label="Подборка" disabled><option>Загрузка…</option></select>
+        <button id="new" class="tint" disabled>+ Новая</button></div>
+      <div id="editor" hidden>
+        <form id="rename-form" class="row">
+          <input id="name" aria-label="Название подборки" required maxlength="64" autocomplete="off">
+          <button type="submit">Сохранить</button><button type="button" class="link danger" id="remove">Удалить</button>
+        </form>
+        <div id="confirmation" hidden>
+          <p>Удалить эту подборку вместе с товарами?</p>
+          <div class="row"><button id="confirm-remove" class="danger">Удалить подборку</button>
+          <button id="cancel-remove">Отмена</button></div>
+        </div>
+      </div>
+      <p class="stats" id="totals">Товаров — 0 · С составом — 0</p>
+      <div class="row exports">
+        <button id="save" disabled>Скачать JSON</button><button id="csv" disabled>CSV для Excel</button>
+        <button id="import-button" class="link" disabled>Импорт JSON…</button>
+        <input type="file" id="import-files" accept=".json,application/json" multiple hidden>
+      </div>
+    </section>
+
+    <section class="source" aria-labelledby="page-note">
+      <h2 id="page-note">Проверяем вкладку…</h2>
+      <div id="actions" hidden>
+        <form id="batch" hidden>
+          <label for="count">Количество карточек</label>
+          <div class="row batch-row"><input id="count" type="number" min="1" max="100" step="1" value="50" required>
+            <button id="start" class="primary" type="submit">Собрать карточки</button>
+            <button id="append" type="button">Добавить ещё</button></div>
+          <label class="check" title="Если на фоновой вкладке пропускаются составы, оставьте это окно видимым"><input id="visible" type="checkbox">Открывать товары в отдельном окне</label>
+          <p id="batch-hint" class="hint"></p>
+        </form>
+        <div id="product" class="row" hidden>
+          <button id="add-card" class="primary">Добавить карточку</button>
+          <button id="new-card" hidden>Начать с этой карточки</button>
+        </div>
+        <button id="capture" class="link" type="button"></button>
+      </div>
+      <details id="manual">
+        <summary>Добавить по артикулу или ссылке</summary>
+        <form id="item-form" class="row">
+          <input id="item" aria-label="Артикул или ссылка на товар Ozon" placeholder="Артикул или ссылка на товар" required autocomplete="off">
+          <button id="add-item" type="submit">Добавить</button>
+        </form>
+      </details>
+    </section>
+
+    <section id="progress" aria-label="Ход сбора" hidden>
+      <div class="heading"><h2>Ход сбора</h2><button id="stop" class="link" hidden>Остановить</button></div>
+      <p id="summary" role="status"></p><progress id="meter" aria-label="Обработано карточек" hidden></progress>
+    </section>
+    <p id="message" role="status" hidden></p>
+  </main>
 </body>
 </html>
